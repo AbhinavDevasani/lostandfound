@@ -53,7 +53,7 @@ export default function Navbar() {
     : 'U';
 
   const SidebarContent = () => (
-    <div className="flex flex-col h-full w-[18vw] bg-white border-r border-[#E5E7EB] px-3.5 py-5 justify-between overflow-y-auto">
+    <div className="flex flex-col h-full w-full bg-white border-r border-[#E5E7EB] px-3.5 py-5 justify-between overflow-y-auto">
       <div className="space-y-5">
         {/* Top Logo */}
         <Link
@@ -282,7 +282,7 @@ export default function Navbar() {
       {/* Mobile Drawer */}
       {mobileOpen && (
         <div className="lg:hidden fixed inset-0 z-50 flex">
-          <div className="w-64 h-full shadow-xl">
+          <div className="w-64 max-w-[85vw] h-full shadow-xl">
             <SidebarContent />
           </div>
           <div className="flex-1 bg-black/25" onClick={() => setMobileOpen(false)} />

@@ -76,7 +76,9 @@ io.on('connection', (socket) => {
 app.use(
   cors({
     origin: allowedOrigins,
+    methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     credentials: true,
+    optionsSuccessStatus: 204,
   })
 );
 app.use(express.json({ limit: '10mb' }));
