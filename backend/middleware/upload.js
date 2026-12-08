@@ -27,7 +27,9 @@ const fileFilter = (req, file, cb) => {
   if (allowed.includes(file.mimetype)) {
     cb(null, true);
   } else {
-    cb(new Error('Only JPEG, PNG, WEBP, or GIF images are allowed'), false);
+    const error = new Error('Only JPEG, PNG, WEBP, or GIF images are allowed');
+    error.status = 400;
+    cb(error, false);
   }
 };
 

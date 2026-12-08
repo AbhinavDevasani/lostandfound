@@ -99,7 +99,9 @@ export const RecoveryCoordinationAgent = {
         });
 
         if (openDispute && !isAdmin) {
-          throw new Error('This match has an open ownership dispute and requires administrator resolution first.');
+          const error = new Error('This match has an open ownership dispute and requires administrator resolution first.');
+          error.status = 409;
+          throw error;
         }
 
         // Normal verified matches do NOT require admin approval; admin approval is only required for Admin Review / disputed cases

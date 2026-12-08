@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -23,11 +23,21 @@ import StatusBadge from './StatusBadge';
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif'];
 const MAX_IMAGE_SIZE_BYTES = 6 * 1024 * 1024;
 
-export default function ReportForm({ reportType }) {
-  const isFound = reportType === 'found';
+function toLocalDateTimeInput(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  date.setMinutes(date.getMinutes() - date.getTimezoneOffset());
+  return date.toISOString().slice(0, 16);
+}
+
+export default function ReportForm({ reportType, itemId }) {
   const navigate = useNavigate();
   const { notify } = useMessages();
   const submitLockRef = useRef(false);
+  const [loadedReport, setLoadedReport] = useState(null);
+  const [loadingReport, setLoadingReport] = useState(Boolean(itemId));
+  const [loadError, setLoadError] = useState('');
+  const isFound = (loadedReport?.reportType || reportType) === 'found';
 
   const [form, setForm] = useState({
     itemName: '',
@@ -46,6 +56,38 @@ export default function ReportForm({ reportType }) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState(null);
+
+  useEffect(() => {
+    if (!itemId) return undefined;
+    let active = true;
+    itemsAPI
+      .getMyReportForEdit(itemId)
+      .then((res) => {
+        if (!active) return;
+        const item = res.data.item;
+        setLoadedReport(item);
+        setForm({
+          itemName: item.itemName || '',
+          category: item.category || 'wallet',
+          description: item.description || '',
+          colour: item.colour || '',
+          brand: item.brand || '',
+          location: item.location || '',
+          timestamp: item.timestamp ? toLocalDateTimeInput(item.timestamp) : '',
+          additionalCharacteristics: item.additionalCharacteristics || '',
+          privateIdentifyingDetails: item.privateIdentifyingDetails || '',
+        });
+      })
+      .catch((requestError) => {
+        if (active) setLoadError(getSafeErrorMessage(requestError, 'report'));
+      })
+      .finally(() => {
+        if (active) setLoadingReport(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [itemId]);
 
   const handleFileChange = (e) => {
     const incoming = Array.from(e.target.files || []);
@@ -90,6 +132,13 @@ export default function ReportForm({ reportType }) {
     setSubmitting(true);
 
     try {
+      if (itemId) {
+        await itemsAPI.updateMyReport(itemId, form);
+        notify.success('Your report has been updated.', 'Report Updated');
+        navigate('/my-reports');
+        return;
+      }
+
       const fd = new FormData();
       Object.entries(form).forEach(([k, v]) => {
         if (k === 'privateIdentifyingDetails' && !isFound) return;
@@ -114,14 +163,35 @@ export default function ReportForm({ reportType }) {
         notify.warning(feedback.imageWarning, 'Image Upload');
       }
     } catch (err) {
-      const safeErr = getSafeErrorMessage(err, isFound ? 'found_report' : 'lost_report');
+      const safeErr = getSafeErrorMessage(err, itemId ? 'report' : isFound ? 'found_report' : 'lost_report');
       setError(safeErr);
-      notify.error(safeErr, isFound ? 'Found Report' : 'Lost Report');
+      notify.error(safeErr, itemId ? 'Report' : isFound ? 'Found Report' : 'Lost Report');
     } finally {
       setSubmitting(false);
       submitLockRef.current = false;
     }
   };
+
+  if (loadingReport) {
+    return (
+      <div className="max-w-3xl mx-auto px-5 py-10">
+        <div className="saas-card p-8 text-center text-sm text-[#64748B]">Loading report...</div>
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="max-w-3xl mx-auto px-5 py-10">
+        <div role="alert" className="saas-card p-6 space-y-4">
+          <p className="text-sm text-[#DC2626]">{loadError}</p>
+          <button type="button" onClick={() => navigate('/my-reports')} className="text-sm font-semibold text-[#FF6500]">
+            Back to My Reports
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   if (result) {
     const { item, matches = [], userFeedback } = result;
@@ -277,13 +347,15 @@ export default function ReportForm({ reportType }) {
                 : 'bg-red-50 text-[#DC2626] border border-red-200'
             }`}
           >
-            {isFound ? 'Found Item Submission' : 'Lost Item Submission'}
+            {itemId ? 'Edit Report' : isFound ? 'Found Item Submission' : 'Lost Item Submission'}
           </span>
           <h1 className="text-2xl font-bold text-[#1F2937]">
-            {isFound ? 'Report a Found Item' : 'Report a Lost Item'}
+            {itemId ? 'Edit Report' : isFound ? 'Report a Found Item' : 'Report a Lost Item'}
           </h1>
           <p className="text-xs text-[#64748B] mt-1">
-            {isFound
+            {itemId
+              ? 'Update your report details while it is still open for editing.'
+              : isFound
               ? 'Provide item details and private identifying clues used to verify the rightful owner.'
               : 'Provide accurate details and clear photos so we can check for matching found items.'}
           </p>
@@ -442,32 +514,50 @@ export default function ReportForm({ reportType }) {
           )}
 
           {/* Section 4: Image Upload */}
-          <div className="space-y-3 pt-4 border-t border-[#E5E7EB]">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-[#64748B]">3. Upload Photos</h2>
-            <label className="flex flex-col items-center justify-center p-6 rounded-xl border-2 border-dashed border-[#E5E7EB] hover:border-[#FF6500] bg-[#F3F4F6]/60 cursor-pointer transition-colors">
-              <ImagePlus className="w-6 h-6 text-[#FF6500] mb-1.5" />
-              <span className="text-xs font-semibold text-[#1F2937]">Drag &amp; drop or click to upload photos</span>
-              <span className="text-[11px] text-[#64748B] mt-0.5">PNG, JPG, WEBP up to 6MB (max 4)</span>
-              <input type="file" accept="image/*" multiple onChange={handleFileChange} className="hidden" />
-            </label>
+          {!itemId && (
+            <div className="space-y-3 pt-4 border-t border-[#E5E7EB]">
+              <h2 className="text-xs font-bold uppercase tracking-wider text-[#64748B]">3. Upload Photos</h2>
+              <label className="flex flex-col items-center justify-center p-6 rounded-xl border-2 border-dashed border-[#E5E7EB] hover:border-[#FF6500] bg-[#F3F4F6]/60 cursor-pointer transition-colors">
+                <ImagePlus className="w-6 h-6 text-[#FF6500] mb-1.5" />
+                <span className="text-xs font-semibold text-[#1F2937]">Drag &amp; drop or click to upload photos</span>
+                <span className="text-[11px] text-[#64748B] mt-0.5">PNG, JPG, WEBP up to 6MB (max 4)</span>
+                <input type="file" accept="image/*" multiple onChange={handleFileChange} className="hidden" />
+              </label>
 
-            {previews.length > 0 && (
+              {previews.length > 0 && (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  {previews.map((src, idx) => (
+                    <div key={src} className="relative rounded-lg overflow-hidden border border-[#E5E7EB] h-24 bg-gray-100">
+                      <img src={src} alt={`Preview ${idx + 1}`} className="w-full h-full object-cover" />
+                      <button
+                        type="button"
+                        onClick={() => removeImage(idx)}
+                        className="absolute top-1.5 right-1.5 p-1 rounded-full bg-[#1F2937]/80 text-white hover:bg-[#DC2626]"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          {itemId && loadedReport?.images?.length > 0 && (
+            <div className="space-y-3 pt-4 border-t border-[#E5E7EB]">
+              <h2 className="text-xs font-bold uppercase tracking-wider text-[#64748B]">Report Photos</h2>
+              <p className="text-xs text-[#64748B]">Existing photos are retained when you save these edits.</p>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                {previews.map((src, idx) => (
-                  <div key={src} className="relative rounded-lg overflow-hidden border border-[#E5E7EB] h-24 bg-gray-100">
-                    <img src={src} alt={`Preview ${idx + 1}`} className="w-full h-full object-cover" />
-                    <button
-                      type="button"
-                      onClick={() => removeImage(idx)}
-                      className="absolute top-1.5 right-1.5 p-1 rounded-full bg-[#1F2937]/80 text-white hover:bg-[#DC2626]"
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
-                  </div>
-                ))}
+                {loadedReport.images.map((image, index) => {
+                  const imageUrl = typeof image === 'string' ? image : image.url;
+                  return (
+                    <div key={`${imageUrl}-${index}`} className="rounded-lg overflow-hidden border border-[#E5E7EB] h-24 bg-gray-100">
+                      <img src={resolveImageUrl(imageUrl)} alt={`Report photo ${index + 1}`} className="w-full h-full object-cover" />
+                    </div>
+                  );
+                })}
               </div>
-            )}
-          </div>
+            </div>
+          )}
 
           <button
             type="submit"
@@ -477,8 +567,10 @@ export default function ReportForm({ reportType }) {
             {submitting ? (
               <>
                 <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                {isFound ? 'Submitting Found Item Report...' : 'Submitting Lost Item Report...'}
+                {itemId ? 'Saving Report...' : isFound ? 'Submitting Found Item Report...' : 'Submitting Lost Item Report...'}
               </>
+            ) : itemId ? (
+              'Save Changes'
             ) : isFound ? (
               'Submit Found Item Report'
             ) : (

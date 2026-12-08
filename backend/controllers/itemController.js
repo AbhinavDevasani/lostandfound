@@ -57,6 +57,45 @@ function buildUserFeedback({ reportType, matchesCount, imageProcessingFailed, ha
   };
 }
 
+async function findMatchesForItem(itemId, includeUserIds = false) {
+  const itemFields = 'itemName category colour location images status timestamp';
+  const fields = includeUserIds ? `${itemFields} userId` : itemFields;
+  return Match.find({
+    $or: [{ lostItemId: itemId }, { foundItemId: itemId }],
+  })
+    .populate('lostItemId', fields)
+    .populate('foundItemId', fields)
+    .sort({ overallScore: -1 });
+}
+
+async function findEditableOwnedReport(req, res) {
+  const report = await ItemReport.findOne({
+    _id: req.params.id,
+    userId: req.user._id,
+    isRemoved: { $ne: true },
+  }).select('+privateIdentifyingDetails');
+
+  if (!report) {
+    res.status(404).json({ message: 'Report not found' });
+    return null;
+  }
+
+  if (report.status !== 'Reported') {
+    res.status(409).json({ message: 'Reports can only be edited or removed before matching begins.' });
+    return null;
+  }
+
+  const match = await Match.exists({
+    $or: [{ lostItemId: report._id }, { foundItemId: report._id }],
+  });
+  if (match) {
+    res.status(409).json({ message: 'Reports with potential matches cannot be edited or removed.' });
+    return null;
+  }
+
+  return report;
+}
+
 async function createReport(req, res, next, reportType) {
   try {
     const parsed = baseReportSchema.safeParse(req.body);
@@ -76,6 +115,7 @@ async function createReport(req, res, next, reportType) {
     const duplicate = await ItemReport.findOne({
       userId: req.user._id,
       reportType,
+      isRemoved: { $ne: true },
       category: data.category,
       itemName: { $regex: `^${escapeRegex(data.itemName)}$`, $options: 'i' },
       location: { $regex: `^${escapeRegex(data.location)}$`, $options: 'i' },
@@ -111,12 +151,7 @@ async function createReport(req, res, next, reportType) {
     cleanupTempCloudinaryFiles(uploadedImages);
     const updatedItem = await ItemReport.findById(item._id).populate('userId', 'name role');
 
-    const matches = await Match.find({
-      $or: [{ lostItemId: item._id }, { foundItemId: item._id }],
-    })
-      .populate('lostItemId', 'itemName category colour location images status timestamp')
-      .populate('foundItemId', 'itemName category colour location images status timestamp')
-      .sort({ overallScore: -1 });
+    const matches = await findMatchesForItem(item._id);
 
     const userFeedback = buildUserFeedback({
       reportType,
@@ -197,6 +232,104 @@ export const getMyReports = async (req, res, next) => {
   }
 };
 
+export const getMyReportForEdit = async (req, res, next) => {
+  try {
+    const report = await findEditableOwnedReport(req, res);
+    if (!report) return;
+
+    const item = report.toObject();
+    delete item.aiAnalysis;
+    delete item.embedding;
+    res.json({ item });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const updateMyReport = async (req, res, next) => {
+  try {
+    const parsed = baseReportSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ message: parsed.error.errors[0]?.message || 'Please check the required report fields.' });
+    }
+
+    const report = await findEditableOwnedReport(req, res);
+    if (!report) return;
+
+    const data = parsed.data;
+    if (report.reportType === 'found' && data.privateIdentifyingDetails.length < 5) {
+      return res.status(400).json({
+        message: 'Found item reports require private identifying details (at least 5 characters) for ownership verification.',
+      });
+    }
+
+    const duplicate = await ItemReport.findOne({
+      _id: { $ne: report._id },
+      userId: req.user._id,
+      reportType: report.reportType,
+      isRemoved: { $ne: true },
+      category: data.category,
+      itemName: { $regex: `^${escapeRegex(data.itemName)}$`, $options: 'i' },
+      location: { $regex: `^${escapeRegex(data.location)}$`, $options: 'i' },
+      createdAt: { $gte: new Date(Date.now() - 2 * 60 * 1000) },
+    });
+    if (duplicate) {
+      return res.status(409).json({
+        message: `You already submitted a ${report.reportType} report for this item recently.`,
+      });
+    }
+
+    const parsedDate = data.timestamp ? new Date(data.timestamp) : report.timestamp;
+    report.itemName = data.itemName;
+    report.category = data.category;
+    report.description = data.description;
+    report.colour = data.colour;
+    report.brand = data.brand;
+    report.location = data.location;
+    report.timestamp = Number.isNaN(parsedDate.getTime()) ? report.timestamp : parsedDate;
+    report.additionalCharacteristics = data.additionalCharacteristics;
+    if (report.reportType === 'found') {
+      report.privateIdentifyingDetails = data.privateIdentifyingDetails;
+    }
+    await report.save();
+
+    const orchestrationSummary = await AgentOrchestrator.processNewReport(report._id);
+    const updatedReport = await ItemReport.findById(report._id).populate('userId', 'name role');
+    const matches = await findMatchesForItem(report._id);
+    const userFeedback = buildUserFeedback({
+      reportType: report.reportType,
+      matchesCount: matches.length,
+      imageProcessingFailed: orchestrationSummary.imageProcessingFailed,
+      hasImages: updatedReport.images.length > 0,
+    });
+
+    res.json({
+      item: sanitizeItemForRole(updatedReport, req.user),
+      matches,
+      userFeedback,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const removeMyReport = async (req, res, next) => {
+  try {
+    const report = await findEditableOwnedReport(req, res);
+    if (!report) return;
+
+    report.isRemoved = true;
+    report.removalReason = 'Removed by report owner';
+    report.removedAt = new Date();
+    report.removedBy = req.user._id;
+    await report.save();
+
+    res.json({ message: 'Report removed successfully.' });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const flagItemReport = async (req, res, next) => {
   try {
     const reason = (req.body?.reason || '').trim();
@@ -230,17 +363,15 @@ export const flagItemReport = async (req, res, next) => {
 
 export const getItemById = async (req, res, next) => {
   try {
-    const item = await ItemReport.findById(req.params.id).populate('userId', 'name role');
+    const item = await ItemReport.findOne({
+      _id: req.params.id,
+      isRemoved: { $ne: true },
+    }).populate('userId', 'name role');
     if (!item) {
       return res.status(404).json({ message: 'Item report not found' });
     }
 
-    const matches = await Match.find({
-      $or: [{ lostItemId: item._id }, { foundItemId: item._id }],
-    })
-      .populate('lostItemId', 'itemName category colour location images status timestamp userId')
-      .populate('foundItemId', 'itemName category colour location images status timestamp userId')
-      .sort({ overallScore: -1 });
+    const matches = await findMatchesForItem(item._id, true);
 
     res.json({
       item: sanitizeItemForRole(item, req.user),

@@ -18,6 +18,7 @@ import {
  
   ShieldCheck,
   UserCheck,
+  UserRound,
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -204,12 +205,13 @@ export default function Navbar() {
                 </div>
               </div>
               <Link
-                to={user.role === 'admin' ? '/admin' : '/dashboard'}
+                to="/profile"
                 onClick={() => setMobileOpen(false)}
                 className="p-1.5 rounded-lg text-[#64748B] hover:text-[#1F2937] hover:bg-gray-100"
                 title="Account & Settings"
+                aria-label="Profile & Settings"
               >
-                
+                <UserRound className="w-4 h-4" />
               </Link>
             </div>
             <button

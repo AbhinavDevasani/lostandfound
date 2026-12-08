@@ -24,6 +24,8 @@ import AdminDashboardPage from './pages/AdminDashboardPage';
 import AgentActivityPage from './pages/AgentActivityPage';
 import HelpCenterPage from './pages/HelpCenterPage';
 import AboutUsPage from './pages/AboutUsPage';
+import ProfilePage from './pages/ProfilePage';
+import ReportEditPage from './pages/ReportEditPage';
 
 export default function App() {
   return (
@@ -36,6 +38,14 @@ export default function App() {
               <Route path="/" element={<LandingPage />} />
               <Route path="/login" element={<LoginPage />} />
               <Route path="/register" element={<RegisterPage />} />
+              <Route
+                path="/profile"
+                element={
+                  <ProtectedRoute>
+                    <ProfilePage />
+                  </ProtectedRoute>
+                }
+              />
               <Route path="/help" element={<HelpCenterPage />} />
               <Route path="/about" element={<AboutUsPage />} />
 
@@ -52,6 +62,14 @@ export default function App() {
                 element={
                   <ProtectedRoute>
                     <MyReportsPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/my-reports/:id/edit"
+                element={
+                  <ProtectedRoute>
+                    <ReportEditPage />
                   </ProtectedRoute>
                 }
               />

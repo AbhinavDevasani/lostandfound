@@ -1,7 +1,8 @@
 import axios from 'axios';
 
 export const API_BASE = (
-  import.meta.env.VITE_API_URL || 'https://lostandfound-bek2.onrender.com'
+  import.meta.env.VITE_API_URL ||
+  (import.meta.env.DEV ? '' : 'https://lostandfound-bek2.onrender.com')
 ).replace(/\/+$/, '');
 
 const api = axios.create({
@@ -20,10 +21,14 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) {
-      const currentPath = window.location.pathname;
-      if (!['/login', '/register', '/'].includes(currentPath)) {
+    const message = error.response?.data?.message;
+    const invalidSession =
+      (error.response?.status === 401 && message?.startsWith('Not authorized')) ||
+      (error.response?.status === 403 && message?.startsWith('Your account has been suspended'));
+    if (invalidSession) {
+      if (typeof window !== 'undefined') {
         localStorage.removeItem('lfd_token');
+        window.dispatchEvent(new Event('lfd:auth-expired'));
       }
     }
     return Promise.reject(error);
@@ -42,12 +47,16 @@ export const authAPI = {
   register: (data) => api.post('/auth/register', data),
   login: (data) => api.post('/auth/login', data),
   me: () => api.get('/auth/me'),
+  updateMe: (data) => api.patch('/auth/me', data),
 };
 
 export const itemsAPI = {
   getPublicStats: () => api.get('/items/stats/public'),
   getAll: (params) => api.get('/items', { params }),
   getMyReports: () => api.get('/items/my-reports'),
+  getMyReportForEdit: (id) => api.get(`/items/my-reports/${id}`),
+  updateMyReport: (id, data) => api.patch(`/items/my-reports/${id}`, data),
+  removeMyReport: (id) => api.delete(`/items/my-reports/${id}`),
   getById: (id) => api.get(`/items/${id}`),
   createLost: (formData) =>
     api.post('/items/lost', formData, {

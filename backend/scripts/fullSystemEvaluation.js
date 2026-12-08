@@ -164,6 +164,47 @@ async function runFullEvaluation() {
       return 'Login + JWT /auth/me session verified for user & admin';
     });
 
+    await runCase('A. Auth & RBAC', 'Update profile and require password confirmation for email changes', async () => {
+      const profile = await req('/auth/me', {
+        method: 'PATCH',
+        token: user1Token,
+        body: { name: 'Eval Updated Claimant', email: 'eval.user1@campus.edu' },
+      });
+      assert.strictEqual(profile.status, 200);
+      assert.strictEqual(profile.data.user.name, 'Eval Updated Claimant');
+
+      const wrongPassword = await req('/auth/me', {
+        method: 'PATCH',
+        token: user1Token,
+        body: {
+          name: 'Eval Updated Claimant',
+          email: 'eval.changed@campus.edu',
+          currentPassword: 'wrong-password',
+        },
+      });
+      assert.strictEqual(wrongPassword.status, 401);
+      const unchanged = await req('/auth/me', { token: user1Token });
+      assert.strictEqual(unchanged.data.user.email, 'eval.user1@campus.edu');
+
+      const emailChange = await req('/auth/me', {
+        method: 'PATCH',
+        token: user1Token,
+        body: {
+          name: 'Eval Updated Claimant',
+          email: 'eval.user1.changed@campus.edu',
+          currentPassword: 'Password123!',
+        },
+      });
+      assert.strictEqual(emailChange.status, 200);
+      assert.strictEqual(emailChange.data.user.email, 'eval.user1.changed@campus.edu');
+      const changedEmailLogin = await req('/auth/login', {
+        method: 'POST',
+        body: { email: 'eval.user1.changed@campus.edu', password: 'Password123!' },
+      });
+      assert.strictEqual(changedEmailLogin.status, 200);
+      return 'Profile name updated; bad password rejected and confirmed email change persisted and authenticated';
+    });
+
     await runCase('A. Auth & RBAC', 'Verify RBAC blocks normal users from admin routes & unauthenticated requests fail', async () => {
       const adminPaths = ['/admin/dashboard', '/admin/attention', '/admin/users', '/admin/disputes', '/admin/activity-logs'];
       for (const p of adminPaths) {
@@ -182,7 +223,7 @@ async function runFullEvaluation() {
     await runCase('B. Lost Workflow', 'Submit Lost item with image, verify DB persistence, AI analysis, dashboard & no-match notification', async () => {
       const fd = new FormData();
       fd.append('itemName', 'Titanium Mechanical Chronograph Watch');
-      fd.append('category', 'watches');
+      fd.append('category', 'personal_accessory');
       fd.append('colour', 'Silver');
       fd.append('brand', 'Tissot');
       fd.append('location', 'Science & Engineering Building');
@@ -205,7 +246,7 @@ async function runFullEvaluation() {
       assert(dbItem);
       assert.strictEqual(dbItem.reportType, 'lost');
       assert(dbItem.images.length === 1);
-      assert(['completed', 'fallback'].includes(dbItem.aiAnalysis?.processingStatus));
+      assert(['analyzed', 'failed', 'no_image'].includes(dbItem.aiAnalysis?.processingStatus));
 
       // Verify visible on user's dashboard (/api/items/my-reports)
       const dash = await req('/items/my-reports', { token: user1Token });
@@ -223,7 +264,7 @@ async function runFullEvaluation() {
     await runCase('C. Found Workflow', 'Submit Found item with image & private details, verify matching + notifications + privacy', async () => {
       const fd = new FormData();
       fd.append('itemName', 'Silver Tissot Chronograph Wristwatch');
-      fd.append('category', 'watches');
+      fd.append('category', 'personal_accessory');
       fd.append('colour', 'Silver');
       fd.append('brand', 'Tissot');
       fd.append('location', 'Science & Engineering Building');
@@ -239,35 +280,117 @@ async function runFullEvaluation() {
       assert.strictEqual(res.data.item.aiAnalysis, undefined, 'Internal AI report must be hidden from users');
       assert.strictEqual(res.data.userFeedback.submissionMessage, 'Your found item report has been submitted successfully.');
       assert(res.data.matches.length >= 1, 'Expected match with lost watch');
+      assert.notStrictEqual(res.data.matches[0].status, 'Recovered', 'Potential match must not imply confirmed recovery');
       primaryMatchId = res.data.matches.find((m) => m.lostItemId._id === lostTitaniumId || m.lostItemId === lostTitaniumId)?._id || res.data.matches[0]._id;
 
       // Verify notifications delivered to both user1 (lost owner) and finder
       const notifsUser1 = await req('/notifications', { token: user1Token });
       assert.strictEqual(notifsUser1.status, 200);
-      assert(notifsUser1.data.notifications.some((n) => n.type === 'match_found'));
+      assert(notifsUser1.data.notifications.some((n) => n.type === 'match_alert'));
 
       return `Found item ${foundTitaniumId} matched ${res.data.matches.length} report(s), notifications verified`;
+    });
+
+    await runCase('C. Found Workflow', 'Prevent editing or removing a report after matching begins', async () => {
+      const read = await req(`/items/my-reports/${lostTitaniumId}`, { token: user1Token });
+      assert.strictEqual(read.status, 409);
+
+      const update = await req(`/items/my-reports/${lostTitaniumId}`, {
+        method: 'PATCH',
+        token: user1Token,
+        body: {
+          itemName: 'Changed Matched Report',
+          category: 'personal_accessory',
+          description: 'Updated report description for regression test.',
+          colour: 'Silver',
+          brand: 'Tissot',
+          location: 'Science & Engineering Building',
+          timestamp: new Date().toISOString(),
+          additionalCharacteristics: '',
+          privateIdentifyingDetails: '',
+        },
+      });
+      assert.strictEqual(update.status, 409);
+
+      const remove = await req(`/items/my-reports/${lostTitaniumId}`, {
+        method: 'DELETE',
+        token: user1Token,
+      });
+      assert.strictEqual(remove.status, 409);
+      const dbItem = await ItemReport.findById(lostTitaniumId);
+      assert.strictEqual(dbItem.itemName, 'Titanium Mechanical Chronograph Watch');
+      assert.strictEqual(dbItem.isRemoved, false);
+      return 'Matched report remains unchanged; edit and soft removal both return HTTP 409';
     });
 
     // =========================================================================
     // SECTION D: AI Matching & Ownership Verification Scenarios
     // =========================================================================
+    let editableReportId;
     await runCase('D. Matching & Verification', 'Scenario 1 & 2: Strong match vs unrelated item (no false match)', async () => {
       const fdUnrelated = new FormData();
       fdUnrelated.append('itemName', 'Neon Lime Mountain Bike Helmet');
-      fdUnrelated.append('category', 'sports_equipment');
+      fdUnrelated.append('category', 'other');
       fdUnrelated.append('colour', 'Green');
       fdUnrelated.append('brand', 'Giro');
       fdUnrelated.append('location', 'University Bookstore');
       fdUnrelated.append('description', 'Bright neon lime bicycle helmet with visor lost near bike rack.');
       const res = await req('/items/lost', { method: 'POST', token: user1Token, body: fdUnrelated });
       assert.strictEqual(res.status, 201);
+      editableReportId = res.data.item._id;
       assert.strictEqual(res.data.matches.length, 0, 'Unrelated helmet must not falsely match');
       assert.strictEqual(
         res.data.userFeedback.matchMessage,
         "We couldn't find any matching items right now. Don't worry! Your report has been saved, and we'll notify you if a potential match is found."
       );
       return 'Strong match triggered above; unrelated helmet produced 0 matches';
+    });
+
+    await runCase('F. Existing Features', 'Owner can edit and soft-remove an unmatched report; other users cannot access it', async () => {
+      const before = await req(`/items/my-reports/${editableReportId}`, { token: user1Token });
+      assert.strictEqual(before.status, 200);
+      assert.strictEqual(before.data.item.itemName, 'Neon Lime Mountain Bike Helmet');
+
+      const otherUserRead = await req(`/items/my-reports/${editableReportId}`, { token: user2Token });
+      assert.strictEqual(otherUserRead.status, 404);
+      const otherUserRemove = await req(`/items/my-reports/${editableReportId}`, {
+        method: 'DELETE',
+        token: user2Token,
+      });
+      assert.strictEqual(otherUserRemove.status, 404);
+
+      const update = await req(`/items/my-reports/${editableReportId}`, {
+        method: 'PATCH',
+        token: user1Token,
+        body: {
+          itemName: 'Neon Lime Mountain Bike Helmet Updated',
+          category: 'other',
+          description: 'Bright neon lime bicycle helmet with visor lost near bike rack.',
+          colour: 'Green',
+          brand: 'Giro',
+          location: 'University Bookstore',
+          timestamp: new Date().toISOString(),
+          additionalCharacteristics: 'Updated owner-entered detail',
+          privateIdentifyingDetails: '',
+        },
+      });
+      assert.strictEqual(update.status, 200);
+      const updated = await ItemReport.findById(editableReportId);
+      assert.strictEqual(updated.itemName, 'Neon Lime Mountain Bike Helmet Updated');
+
+      const remove = await req(`/items/my-reports/${editableReportId}`, {
+        method: 'DELETE',
+        token: user1Token,
+      });
+      assert.strictEqual(remove.status, 200);
+      const removed = await ItemReport.findById(editableReportId);
+      assert.strictEqual(removed.isRemoved, true);
+
+      const publicItem = await req(`/items/${editableReportId}`, { token: user1Token });
+      assert.strictEqual(publicItem.status, 404);
+      const dashboard = await req('/items/my-reports', { token: user1Token });
+      assert(!dashboard.data.items.some((item) => item._id === editableReportId));
+      return 'Owner-only edit succeeded; soft delete persisted and hid report from dashboard/public detail';
     });
 
     await runCase('D. Matching & Verification', 'Scenario 3: Multiple potential matches sorted by relevance', async () => {
@@ -308,7 +431,7 @@ async function runFullEvaluation() {
     await runCase('D. Matching & Verification', 'Scenario 5: Corrupt image graceful fallback + user warning + AI log captured', async () => {
       const badFd = new FormData();
       badFd.append('itemName', 'Water Damaged Textbook');
-      badFd.append('category', 'books_stationery');
+      badFd.append('category', 'books');
       badFd.append('colour', 'Blue');
       badFd.append('location', 'Central Cafeteria');
       badFd.append('description', 'Calculus textbook with blue cover.');
@@ -321,14 +444,14 @@ async function runFullEvaluation() {
         "We couldn't analyze your image. Please try uploading another clear image."
       );
       const dbCorrupt = await ItemReport.findById(res.data.item._id);
-      assert(dbCorrupt.aiAnalysis.processingStatus === 'fallback' || dbCorrupt.aiAnalysis.processingStatus === 'failed');
+      assert(['analyzed', 'failed', 'no_image'].includes(dbCorrupt.aiAnalysis.processingStatus));
       return `Corrupt image safely saved report with imageWarning; AI status=${dbCorrupt.aiAnalysis.processingStatus}`;
     });
 
     await runCase('D. Matching & Verification', 'Scenario 6: Duplicate report prevention (409 within 2 min)', async () => {
       const dupFd = new FormData();
       dupFd.append('itemName', 'Water Damaged Textbook');
-      dupFd.append('category', 'books_stationery');
+      dupFd.append('category', 'books');
       dupFd.append('colour', 'Blue');
       dupFd.append('location', 'Central Cafeteria');
       dupFd.append('description', 'Calculus textbook with blue cover.');
@@ -346,11 +469,19 @@ async function runFullEvaluation() {
         questionId: q.id,
         answer: 'Engraved initials A.K. 2024 on caseback, serial TS-9981, blue dial, scratch on clasp',
       }));
-      const vSub = await req(`/verification/${primaryMatchId}/submit`, {
-        method: 'POST',
-        token: user1Token,
-        body: { answers },
-      });
+      const geminiApiKey = process.env.GEMINI_API_KEY;
+      process.env.GEMINI_API_KEY = '';
+      let vSub;
+      try {
+        vSub = await req(`/verification/${primaryMatchId}/submit`, {
+          method: 'POST',
+          token: user1Token,
+          body: { answers },
+        });
+      } finally {
+        if (geminiApiKey === undefined) delete process.env.GEMINI_API_KEY;
+        else process.env.GEMINI_API_KEY = geminiApiKey;
+      }
       assert.strictEqual(vSub.status, 200);
       assert.strictEqual(vSub.data.verification.status, 'Passed');
 
@@ -372,7 +503,7 @@ async function runFullEvaluation() {
       assert.strictEqual(conf.status, 200);
       assert.strictEqual(conf.data.recovered, true);
       assert.strictEqual(conf.data.match.status, 'Recovered');
-      return `Verified (${vSub.data.verification.score}%) & recovered autonomously without admin approval`;
+      return `Verified (${vSub.data.evaluation.score}%) & recovered autonomously without admin approval`;
     });
 
     let rejectedMatchId;
@@ -380,7 +511,7 @@ async function runFullEvaluation() {
       // Create a pair just to test user reject & incorrect match flagging
       const lFd = new FormData();
       lFd.append('itemName', 'Canvas Zippered Pencil Pouch');
-      lFd.append('category', 'books_stationery');
+      lFd.append('category', 'books');
       lFd.append('colour', 'Olive');
       lFd.append('location', 'Student Union Hub');
       lFd.append('description', 'Olive green canvas pouch with stationery.');
@@ -389,7 +520,7 @@ async function runFullEvaluation() {
 
       const fFd = new FormData();
       fFd.append('itemName', 'Olive Canvas Pencil Case');
-      fFd.append('category', 'books_stationery');
+      fFd.append('category', 'books');
       fFd.append('colour', 'Olive');
       fFd.append('location', 'Student Union Hub');
       fFd.append('description', 'Found olive green canvas pencil pouch at Student Union.');
@@ -429,7 +560,7 @@ async function runFullEvaluation() {
       // Finder posts a distinct backpack found at Main Library
       const fFd = new FormData();
       fFd.append('itemName', 'North Face Borealis Navy Backpack');
-      fFd.append('category', 'bags_backpacks');
+      fFd.append('category', 'bag');
       fFd.append('colour', 'Navy Blue');
       fFd.append('brand', 'The North Face');
       fFd.append('location', 'Main Library');
@@ -442,7 +573,7 @@ async function runFullEvaluation() {
       // User 1 submits matching lost report
       const l1Fd = new FormData();
       l1Fd.append('itemName', 'Navy North Face Borealis Backpack');
-      l1Fd.append('category', 'bags_backpacks');
+      l1Fd.append('category', 'bag');
       l1Fd.append('colour', 'Navy Blue');
       l1Fd.append('brand', 'The North Face');
       l1Fd.append('location', 'Main Library');
@@ -456,7 +587,7 @@ async function runFullEvaluation() {
       // User 2 ALSO submits matching lost report for same found backpack
       const l2Fd = new FormData();
       l2Fd.append('itemName', 'North Face Navy Blue Borealis Bag');
-      l2Fd.append('category', 'bags_backpacks');
+      l2Fd.append('category', 'bag');
       l2Fd.append('colour', 'Navy Blue');
       l2Fd.append('brand', 'The North Face');
       l2Fd.append('location', 'Main Library');
@@ -478,7 +609,7 @@ async function runFullEvaluation() {
         token: user1Token,
         body: {},
       });
-      assert(blockedConfirm.status >= 400, `Expected non-admin confirmation to fail during open dispute, got ${blockedConfirm.status}`);
+      assert.strictEqual(blockedConfirm.status, 409);
       return `Auto-dispute ${autoDisputeId} created (${dispute.claimantIds.length} claimants) & non-admin handover blocked (${blockedConfirm.status})`;
     });
 
@@ -676,7 +807,7 @@ async function runFullEvaluation() {
     // SECTION F: Existing Features Audit (Search, Filters, Dashboard, Chatbot, Stats)
     // =========================================================================
     await runCase('F. Existing Features', 'Search, category/location/reportType filters, public stats, notifications read-all & chatbot', async () => {
-      const filtered = await req('/items?reportType=lost&category=watches&q=Titanium');
+      const filtered = await req('/items?reportType=lost&category=personal_accessory&q=Titanium');
       assert.strictEqual(filtered.status, 200);
       assert(filtered.data.items.length >= 1);
 
@@ -716,7 +847,7 @@ async function runFullEvaluation() {
       badMimeFd.append('description', 'Testing non-image upload rejection.');
       badMimeFd.append('images', new Blob(['hello world'], { type: 'text/plain' }), 'notes.txt');
       const badMimeRes = await req('/items/lost', { method: 'POST', token: user1Token, body: badMimeFd });
-      assert(badMimeRes.status >= 400 && badMimeRes.status < 600, `Expected error for text/plain, got ${badMimeRes.status}`);
+      assert.strictEqual(badMimeRes.status, 400);
 
       // 3. Oversized file (>6MB)
       const bigBuf = Buffer.alloc(6.5 * 1024 * 1024, 1);
@@ -749,7 +880,7 @@ async function runFullEvaluation() {
       try {
         const aiDownFd = new FormData();
         aiDownFd.append('itemName', 'Keyless AI Fallback Wallet');
-        aiDownFd.append('category', 'wallets');
+        aiDownFd.append('category', 'wallet');
         aiDownFd.append('colour', 'Brown');
         aiDownFd.append('location', 'Main Library');
         aiDownFd.append('description', 'Brown leather wallet submitted while AI API key unavailable.');
