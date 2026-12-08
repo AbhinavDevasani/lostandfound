@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Lock, Mail, SearchCheck, UserCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useMessages } from '../context/MessageContext';
+import { CONTEXT_MESSAGES, getSafeErrorMessage } from '../utils/messages';
 
 const DEMO_ACCOUNTS = [
   {
@@ -26,6 +28,7 @@ const DEMO_ACCOUNTS = [
 
 export default function LoginPage() {
   const { login } = useAuth();
+  const { notify } = useMessages();
   const navigate = useNavigate();
   const location = useLocation();
   const from = location.state?.from?.pathname || '/dashboard';
@@ -45,9 +48,12 @@ export default function LoginPage() {
     setSubmitting(true);
     try {
       const user = await login(email, password);
+      notify.success(CONTEXT_MESSAGES.login.success, 'Signed In');
       navigateAfterAuth(user);
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to log in. Check your credentials.');
+      const msg = getSafeErrorMessage(err, 'login');
+      setError(msg);
+      notify.error(msg, 'Sign In');
     } finally {
       setSubmitting(false);
     }

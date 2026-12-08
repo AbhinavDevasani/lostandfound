@@ -1,5 +1,6 @@
 import ItemReport from '../models/ItemReport.js';
 import Match from '../models/Match.js';
+import Dispute from '../models/Dispute.js';
 import { suggestSafeHandoverLocation } from '../config/campusLocations.js';
 import { runWithAgentLogging } from './agentLogger.js';
 
@@ -26,7 +27,7 @@ export const RecoveryCoordinationAgent = {
         }
 
         if (match.verificationStatus !== 'Passed' && !isAdmin && !match.handover?.adminApproved) {
-          throw new Error('Ownership verification must pass (or be approved by an admin) before scheduling handover');
+          throw new Error('Ownership verification must pass before scheduling handover');
         }
 
         const defaultLocation =
@@ -91,11 +92,22 @@ export const RecoveryCoordinationAgent = {
           if (adminNotes) match.handover.adminNotes = adminNotes;
         }
 
-        // Recovery requires admin approval (or direct admin confirmation) + claimant/finder confirmation
+        const openDispute = await Dispute.findOne({
+          $or: [{ matchId: match._id }, { foundItemId: match.foundItemId._id }],
+          type: { $in: ['multiple_claims', 'ownership_dispute'] },
+          status: { $in: ['Open', 'Under Review'] },
+        });
+
+        if (openDispute && !isAdmin) {
+          throw new Error('This match has an open ownership dispute and requires administrator resolution first.');
+        }
+
+        // Normal verified matches do NOT require admin approval; admin approval is only required for Admin Review / disputed cases
         const readyToRecover =
           isAdmin && !adminApproveOnly
             ? true
-            : match.handover.adminApproved && match.handover.claimantConfirmed;
+            : (match.verificationStatus === 'Passed' || match.handover.adminApproved) &&
+              (match.handover.claimantConfirmed || match.handover.finderConfirmed);
 
         if (readyToRecover) {
           match.status = 'Recovered';

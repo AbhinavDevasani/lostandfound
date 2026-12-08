@@ -1,5 +1,6 @@
 import ItemReport from '../models/ItemReport.js';
 import Match from '../models/Match.js';
+import Dispute from '../models/Dispute.js';
 import { evaluateCandidateMatch } from '../services/semanticMatchingService.js';
 import { generateMatchExplanation } from '../services/explanationService.js';
 import { suggestSafeHandoverLocation } from '../config/campusLocations.js';
@@ -26,10 +27,11 @@ export const IntelligentMatchingAgent = {
 
         // Filter by category first to avoid O(N^2) unnecessary comparisons
         const candidates = await ItemReport.find({
+          _id: { $ne: sourceItem._id },
           reportType: targetType,
           category: sourceItem.category,
           status: { $nin: ['Recovered', 'Rejected'] },
-          userId: { $ne: sourceItem.userId },
+          isRemoved: { $ne: true },
         })
           .select('+embedding')
           .sort({ createdAt: -1 })
@@ -96,6 +98,38 @@ export const IntelligentMatchingAgent = {
             lostItem,
             foundItem,
           });
+
+          // Automatically flag multi-claim disputes when distinct claimants match the same found item
+          const activeMatchesForFound = await Match.find({
+            foundItemId: foundItem._id,
+            status: { $nin: ['Rejected', 'Recovered'] },
+          }).populate('lostItemId', 'userId');
+
+          const uniqueClaimants = Array.from(
+            new Set(
+              activeMatchesForFound
+                .map((m) => m.lostItemId?.userId?.toString())
+                .filter(Boolean)
+            )
+          );
+
+          if (uniqueClaimants.length > 1) {
+            await Dispute.findOneAndUpdate(
+              { foundItemId: foundItem._id, type: 'multiple_claims', status: { $in: ['Open', 'Under Review'] } },
+              {
+                $set: {
+                  claimantIds: uniqueClaimants,
+                  description: `Multiple users (${uniqueClaimants.length} claimants) have matching lost reports claiming "${foundItem.itemName}".`,
+                },
+                $setOnInsert: {
+                  matchId: matchDoc._id,
+                  reportedBy: lostItem.userId,
+                  status: 'Open',
+                },
+              },
+              { upsert: true }
+            );
+          }
         }
 
         matchesCreated.sort((a, b) => b.match.overallScore - a.match.overallScore);

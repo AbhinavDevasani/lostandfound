@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Bot, MessageCircle, Send, Trash2, X } from 'lucide-react';
 import { chatbotAPI } from '../services/api';
+import { getSafeErrorMessage } from '../utils/messages';
 
 const WELCOME_MESSAGE = {
   id: 'welcome',
@@ -66,10 +67,7 @@ export default function ChatbotWidget() {
         },
       ]);
     } catch (err) {
-      setError(
-        err.response?.data?.message ||
-          'Unable to reach the Lost & Found Assistant right now. Please try again.'
-      );
+      setError(getSafeErrorMessage(err, 'chatbot'));
     } finally {
       setLoading(false);
     }

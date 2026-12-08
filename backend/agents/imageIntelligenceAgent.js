@@ -17,7 +17,7 @@ export const ImageIntelligenceAgent = {
           throw new Error(`ItemReport ${itemId} not found`);
         }
 
-        const { analysis, usedFallback, reason } = await analyzeItemImages(item);
+        const { analysis, usedFallback, imageProcessingFailed, reason } = await analyzeItemImages(item);
         item.aiAnalysis = analysis;
 
         const embedding = await computeItemEmbedding(item);
@@ -33,12 +33,14 @@ export const ImageIntelligenceAgent = {
           analysis,
           hasEmbedding: Boolean(embedding),
           usedFallback,
+          imageProcessingFailed: Boolean(imageProcessingFailed),
           summary: `${reason}. Detected: ${analysis.object} (${analysis.color}, ${analysis.material}), confidence ${Math.round((analysis.confidence || 0) * 100)}%.`,
           logPayload: {
             object: analysis.object,
             category: analysis.category,
             color: analysis.color,
             material: analysis.material,
+            processingStatus: analysis.processingStatus,
             featuresCount: analysis.features?.length || 0,
             hasEmbedding: Boolean(embedding),
           },

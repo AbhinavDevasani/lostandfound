@@ -5,10 +5,13 @@ import { matchesAPI, resolveImageUrl } from '../services/api';
 import StatusBadge from '../components/StatusBadge';
 import { SkeletonGrid } from '../components/Skeletons';
 import { StaggerGrid } from '../components/StaggerGrid';
+import { useAuth } from '../context/AuthContext';
 
 export default function MatchesPage() {
+  const { user } = useAuth();
   const [matches, setMatches] = useState([]);
   const [loading, setLoading] = useState(true);
+  const isAdmin = user?.role === 'admin';
 
   useEffect(() => {
     let active = true;
@@ -31,18 +34,29 @@ export default function MatchesPage() {
       <div>
         <h1 className="text-2xl font-bold text-[#1F2937] flex items-center gap-2">
           <GitMerge className="w-6 h-6 text-[#FF6500]" />
-          Potential AI Matches
+          Potential Matches
         </h1>
         <p className="text-xs text-[#64748B] mt-0.5">
-          Side-by-side comparison of potential lost &amp; found matches scored by the Intelligent Matching Agent.
+          Review potentially matching lost and found reports. Ownership verification is required before any item handover.
         </p>
       </div>
 
       {loading ? (
         <SkeletonGrid count={4} columns="grid md:grid-cols-2 gap-5" />
       ) : matches.length === 0 ? (
-        <div className="saas-card p-12 text-center text-sm text-[#64748B]">
-          No potential matches detected yet. Submit a report to run automated AI matching.
+        <div className="saas-card p-12 text-center space-y-3">
+          <p className="text-sm font-semibold text-[#1F2937]">No Potential Matches Found Yet</p>
+          <p className="text-xs text-[#64748B] max-w-md mx-auto">
+            Your submitted reports remain active. We&apos;ll notify you automatically when a matching item is reported.
+          </p>
+          <div className="pt-2">
+            <Link
+              to="/explore"
+              className="inline-block px-4 py-2 rounded-lg bg-[#FF6500] hover:bg-[#EA580C] text-white text-xs font-semibold"
+            >
+              Browse Reported Items
+            </Link>
+          </div>
         </div>
       ) : (
         <StaggerGrid className="grid md:grid-cols-2 gap-5">
@@ -50,8 +64,14 @@ export default function MatchesPage() {
             <div key={m._id} className="saas-card p-5 space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <span className="text-lg font-extrabold text-[#FF6500]">{m.overallScore}%</span>
-                  <span className="text-xs text-[#64748B] font-medium">Match Confidence</span>
+                  {m.overallScore > 0 && (
+                    <span className="text-sm font-bold text-[#FF6500]">
+                      {m.overallScore}% Similarity
+                    </span>
+                  )}
+                  <span className="text-[11px] text-[#64748B]">
+                    {isAdmin ? '(Weighted Match Score)' : '(Potential Match)'}
+                  </span>
                 </div>
                 <StatusBadge status={m.status} size="xs" />
               </div>
@@ -70,6 +90,7 @@ export default function MatchesPage() {
                     )}
                   </div>
                   <p className="text-xs font-semibold text-[#1F2937] line-clamp-1">{m.lostItemId?.itemName}</p>
+                  <p className="text-[11px] text-[#64748B] line-clamp-1">{m.lostItemId?.location}</p>
                 </div>
 
                 <div className="space-y-1.5">
@@ -84,16 +105,17 @@ export default function MatchesPage() {
                     )}
                   </div>
                   <p className="text-xs font-semibold text-[#1F2937] line-clamp-1">{m.foundItemId?.itemName}</p>
+                  <p className="text-[11px] text-[#64748B] line-clamp-1">{m.foundItemId?.location}</p>
                 </div>
               </div>
 
-              {/* Progress bars */}
+              {/* Factor bars */}
               <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-[11px]">
                 {[
-                  { label: 'Image Similarity', val: m.imageScore },
-                  { label: 'Description Similarity', val: m.descriptionScore },
-                  { label: 'Location Compatibility', val: m.locationScore },
-                  { label: 'Timestamp Compatibility', val: m.timeScore },
+                  { label: 'Visual Match', val: m.imageScore },
+                  { label: 'Description Match', val: m.descriptionScore },
+                  { label: 'Location Proximity', val: m.locationScore },
+                  { label: 'Time Compatibility', val: m.timeScore },
                 ].map((bar) => (
                   <div key={bar.label}>
                     <div className="flex justify-between text-[#64748B] mb-1">
@@ -113,7 +135,7 @@ export default function MatchesPage() {
                 to={`/matches/${m._id}`}
                 className="block w-full py-2 px-4 rounded-lg bg-[#FF6500] hover:bg-[#EA580C] text-white text-xs font-semibold text-center transition-colors"
               >
-                View Match Details
+                Review Potential Match
               </Link>
             </div>
           ))}

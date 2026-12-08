@@ -44,6 +44,12 @@ const aiAnalysisSchema = new mongoose.Schema(
     confidence: { type: Number, default: 0 },
     summary: { type: String, default: '' },
     source: { type: String, default: 'pending' },
+    processingStatus: {
+      type: String,
+      enum: ['pending', 'analyzed', 'failed', 'no_image'],
+      default: 'pending',
+    },
+    errorMessage: { type: String, default: '' },
     analyzedAt: { type: Date },
   },
   { _id: false }
@@ -136,6 +142,44 @@ const itemReportSchema = new mongoose.Schema(
       enum: ITEM_STATUSES,
       default: 'Reported',
       index: true,
+    },
+    isFlagged: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+    flagCount: {
+      type: Number,
+      default: 0,
+    },
+    flags: {
+      type: [
+        new mongoose.Schema(
+          {
+            userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+            reason: { type: String, required: true, maxlength: 500 },
+            createdAt: { type: Date, default: Date.now },
+          },
+          { _id: false }
+        ),
+      ],
+      default: [],
+    },
+    isRemoved: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+    removalReason: {
+      type: String,
+      default: '',
+    },
+    removedAt: {
+      type: Date,
+    },
+    removedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
     },
   },
   { timestamps: true }

@@ -205,8 +205,8 @@ export default function DashboardPage() {
                   <p className="text-xs text-[#64748B] line-clamp-2">{featuredMatch.matchExplanation}</p>
                   <div className="flex items-center justify-between pt-1">
                     <div>
-                      <span className="text-[11px] text-[#64748B] block">Match Confidence</span>
-                      <span className="text-lg font-bold text-[#1F2937]">{featuredMatch.overallScore}%</span>
+                      <span className="text-[11px] text-[#64748B] block">Potential Match</span>
+                      <span className="text-lg font-bold text-[#1F2937]">{featuredMatch.overallScore}% Similarity</span>
                     </div>
                     <div className="flex gap-2">
                       <Link
@@ -230,9 +230,9 @@ export default function DashboardPage() {
               </>
             ) : (
               <div className="py-16 text-center space-y-2">
-                <p className="text-sm font-semibold text-[#1F2937]">No Active Matches Yet</p>
+                <p className="text-sm font-semibold text-[#1F2937]">No Potential Matches Yet</p>
                 <p className="text-xs text-[#64748B]">
-                  Submit a lost or found report and our Matching Agent will compare items automatically.
+                  Submit a lost or found report and we&apos;ll notify you automatically if a potential match is found.
                 </p>
               </div>
             )}
@@ -254,8 +254,8 @@ export default function DashboardPage() {
                 <div className="space-y-3">
                   {notifications.slice(0, 4).map((n) => (
                     <div key={n._id} className="flex items-start gap-2.5 text-xs">
-                      <div className="w-7 h-7 rounded-full bg-orange-50 text-[#FF6500] font-bold text-[10px] flex items-center justify-center shrink-0">
-                        AI
+                      <div className="w-7 h-7 rounded-full bg-orange-50 text-[#FF6500] flex items-center justify-center shrink-0">
+                        <Bell className="w-3.5 h-3.5" />
                       </div>
                       <div className="min-w-0 flex-1">
                         <p className="font-semibold text-[#1F2937] truncate">{n.title}</p>

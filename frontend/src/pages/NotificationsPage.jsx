@@ -2,12 +2,25 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Bell, Check, CheckCheck } from 'lucide-react';
 import { useSocket } from '../context/SocketContext';
+import { useMessages } from '../context/MessageContext';
 import { StaggerGrid } from '../components/StaggerGrid';
 import { formatDateTime } from '../utils/constants';
+import { CONTEXT_MESSAGES } from '../utils/messages';
 
 export default function NotificationsPage() {
   const { notifications, unreadCount, markAsRead, markAllAsRead } = useSocket();
+  const { notify } = useMessages();
   const [filter, setFilter] = useState('all');
+
+  const handleMarkRead = async (id) => {
+    await markAsRead(id);
+    notify.info(CONTEXT_MESSAGES.notifications.markedRead, 'Notifications');
+  };
+
+  const handleMarkAllRead = async () => {
+    await markAllAsRead();
+    notify.success(CONTEXT_MESSAGES.notifications.markedAllRead, 'Notifications');
+  };
 
   const displayed =
     filter === 'unread' ? notifications.filter((n) => !n.read) : notifications;
@@ -47,7 +60,7 @@ export default function NotificationsPage() {
 
           {unreadCount > 0 && (
             <button
-              onClick={markAllAsRead}
+              onClick={handleMarkAllRead}
               className="px-3.5 py-2 rounded-lg bg-white hover:bg-gray-50 border border-[#E5E7EB] text-xs font-semibold text-[#1F2937] flex items-center gap-1.5 cursor-pointer"
             >
               <CheckCheck className="w-4 h-4 text-[#16A34A]" />
@@ -93,7 +106,7 @@ export default function NotificationsPage() {
                 )}
                 {!n.read && (
                   <button
-                    onClick={() => markAsRead(n._id)}
+                    onClick={() => handleMarkRead(n._id)}
                     className="p-2 rounded-lg bg-[#F3F4F6] hover:bg-gray-200 text-[#1F2937] cursor-pointer"
                     title="Mark as read"
                   >

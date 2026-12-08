@@ -68,17 +68,31 @@ function buildMetadataFallback(itemData) {
     confidence: itemData.images?.length ? 0.55 : 0.45,
     summary: `${itemData.colour || ''} ${itemData.itemName || 'item'} reported in ${itemData.category || 'general'} category.`.trim(),
     source: 'fallback',
+    processingStatus: itemData.images?.length ? 'failed' : 'no_image',
+    errorMessage: '',
     analyzedAt: new Date(),
   };
 }
 
 export async function analyzeItemImages(itemData) {
   const images = itemData.images || [];
-  if (images.length === 0 || !isGeminiConfigured()) {
+  if (images.length === 0) {
     return {
       analysis: buildMetadataFallback(itemData),
+      usedFallback: false,
+      imageProcessingFailed: false,
+      reason: 'No images uploaded; extracted from report metadata',
+    };
+  }
+
+  if (!isGeminiConfigured()) {
+    const fallback = buildMetadataFallback(itemData);
+    fallback.errorMessage = 'Image analysis service is unavailable.';
+    return {
+      analysis: fallback,
       usedFallback: true,
-      reason: images.length === 0 ? 'No images uploaded; extracted from report metadata' : 'GEMINI_API_KEY not configured',
+      imageProcessingFailed: true,
+      reason: 'GEMINI_API_KEY not configured',
     };
   }
 
@@ -97,9 +111,12 @@ export async function analyzeItemImages(itemData) {
     }
 
     if (parts.length === 0) {
+      const fallback = buildMetadataFallback(itemData);
+      fallback.errorMessage = 'Unable to read uploaded image bytes for vision analysis.';
       return {
-        analysis: buildMetadataFallback(itemData),
+        analysis: fallback,
         usedFallback: true,
+        imageProcessingFailed: true,
         reason: 'Unable to read image bytes for vision analysis',
       };
     }
@@ -122,16 +139,22 @@ CRITICAL RULE: Only report visual features, brand logos, colors, materials, and 
       analysis: {
         ...result,
         source: 'gemini-vision',
+        processingStatus: 'analyzed',
+        errorMessage: '',
         analyzedAt: new Date(),
       },
       usedFallback: false,
+      imageProcessingFailed: false,
       reason: 'Analyzed via Gemini Vision',
     };
   } catch (error) {
     console.warn('[ImageAnalysisService] Gemini Vision failed, using fallback:', error.message);
+    const fallback = buildMetadataFallback(itemData);
+    fallback.errorMessage = error.message;
     return {
-      analysis: buildMetadataFallback(itemData),
+      analysis: fallback,
       usedFallback: true,
+      imageProcessingFailed: true,
       reason: `Gemini Vision fallback: ${error.message}`,
     };
   }

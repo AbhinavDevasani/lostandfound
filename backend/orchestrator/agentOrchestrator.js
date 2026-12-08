@@ -22,6 +22,7 @@ export const AgentOrchestrator = {
     const summary = {
       itemId,
       analyzed: false,
+      imageProcessingFailed: false,
       matchesFound: 0,
       verificationsPrepared: 0,
       notificationsSent: 0,
@@ -29,9 +30,11 @@ export const AgentOrchestrator = {
 
     // Step 1: Image Intelligence Agent (isolated failure boundary)
     try {
-      await ImageIntelligenceAgent.execute({ itemId });
+      const imgRes = await ImageIntelligenceAgent.execute({ itemId });
       summary.analyzed = true;
+      summary.imageProcessingFailed = Boolean(imgRes?.imageProcessingFailed);
     } catch (err) {
+      summary.imageProcessingFailed = true;
       console.error('[Orchestrator] ImageIntelligenceAgent error:', err.message);
     }
 
@@ -56,23 +59,27 @@ export const AgentOrchestrator = {
           console.error('[Orchestrator] Verification preparation error:', err.message);
         }
 
+        const sameUser = lostItem.userId.toString() === foundItem.userId.toString();
+
         notifications.push({
           userId: lostItem.userId,
-          title: 'Potential Match Detected!',
-          message: `Potential match (${match.overallScore}% confidence)! An item similar to your lost ${lostItem.colour} ${lostItem.itemName} was reported near ${foundItem.location}. Answer ownership verification questions to claim it.`,
+          title: 'Potential Match Found',
+          message: `A potentially matching found item was reported near ${foundItem.location}. Complete ownership verification to confirm whether it belongs to you.`,
           type: 'match_alert',
           relatedMatchId: match._id,
           relatedItemId: lostItem._id,
         });
 
-        notifications.push({
-          userId: foundItem.userId,
-          title: 'Found Item Matched!',
-          message: `A lost item report (${match.overallScore}% match) aligns with the ${foundItem.itemName} you found near ${foundItem.location}. Verification is underway.`,
-          type: 'match_alert',
-          relatedMatchId: match._id,
-          relatedItemId: foundItem._id,
-        });
+        if (!sameUser) {
+          notifications.push({
+            userId: foundItem.userId,
+            title: 'Potential Match for Found Item',
+            message: `A newly submitted lost-item report may match the item you found near ${foundItem.location}. Verification is underway.`,
+            type: 'match_alert',
+            relatedMatchId: match._id,
+            relatedItemId: foundItem._id,
+          });
+        }
       }
     }
 
@@ -128,7 +135,7 @@ export const AgentOrchestrator = {
       },
     ];
 
-    if (evalResult.status === 'Passed') {
+    if (evalResult.status === 'Passed' && match.foundItemId.userId.toString() !== match.lostItemId.userId.toString()) {
       notifications.push({
         userId: match.foundItemId.userId,
         title: 'Claimant Verified — Handover Ready',
@@ -153,6 +160,7 @@ export const AgentOrchestrator = {
     });
 
     const { match } = res;
+    const sameUser = match.lostItemId.userId.toString() === match.foundItemId.userId.toString();
     const notifications = [
       {
         userId: match.lostItemId.userId,
@@ -161,14 +169,16 @@ export const AgentOrchestrator = {
         type: 'recovery_update',
         relatedMatchId: match._id,
       },
-      {
+    ];
+    if (!sameUser) {
+      notifications.push({
         userId: match.foundItemId.userId,
         title: 'Handover Scheduled',
         message: `Handover for "${match.foundItemId.itemName}" is scheduled at ${match.handover.scheduledLocation}.`,
         type: 'recovery_update',
         relatedMatchId: match._id,
-      },
-    ];
+      });
+    }
     await NotificationAgent.dispatch(notifications);
     return res;
   },
@@ -183,11 +193,12 @@ export const AgentOrchestrator = {
     });
 
     const { match, recovered } = res;
+    const sameUser = match.lostItemId.userId.toString() === match.foundItemId.userId.toString();
     const msg = recovered
       ? `Recovery complete! "${match.lostItemId.itemName}" has been marked as Recovered.`
       : `Handover update for "${match.lostItemId.itemName}": Admin approval=${match.handover.adminApproved ? 'Yes' : 'Pending'}, Claimant confirmed=${match.handover.claimantConfirmed ? 'Yes' : 'No'}.`;
 
-    await NotificationAgent.dispatch([
+    const notifications = [
       {
         userId: match.lostItemId.userId,
         title: recovered ? 'Item Recovered!' : 'Recovery Status Updated',
@@ -195,14 +206,18 @@ export const AgentOrchestrator = {
         type: 'recovery_update',
         relatedMatchId: match._id,
       },
-      {
+    ];
+    if (!sameUser) {
+      notifications.push({
         userId: match.foundItemId.userId,
         title: recovered ? 'Item Returned Successfully!' : 'Recovery Status Updated',
         message: msg,
         type: 'recovery_update',
         relatedMatchId: match._id,
-      },
-    ]);
+      });
+    }
+
+    await NotificationAgent.dispatch(notifications);
 
     return res;
   },

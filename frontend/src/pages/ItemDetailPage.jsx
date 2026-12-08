@@ -1,19 +1,41 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Calendar, GitMerge, Lock, MapPin, Sparkles, Tag } from 'lucide-react';
+import { ArrowLeft, Calendar, Flag, GitMerge, Lock, MapPin, ShieldCheck, Tag } from 'lucide-react';
 import { itemsAPI, resolveImageUrl } from '../services/api';
 import StatusBadge from '../components/StatusBadge';
 import { SkeletonDetailPanel } from '../components/Skeletons';
-import { formatCategoryLabel, formatDateTime, getScoreColor } from '../utils/constants';
+import { formatCategoryLabel, formatDateTime } from '../utils/constants';
 import { useAuth } from '../context/AuthContext';
+import { useMessages } from '../context/MessageContext';
+import { getSafeErrorMessage } from '../utils/messages';
 
 export default function ItemDetailPage() {
   const { id } = useParams();
   const { user } = useAuth();
+  const { notify } = useMessages();
   const [item, setItem] = useState(null);
   const [matches, setMatches] = useState([]);
   const [loading, setLoading] = useState(true);
   const [activeImageIdx, setActiveImageIdx] = useState(0);
+  const [showFlagForm, setShowFlagForm] = useState(false);
+  const [flagReason, setFlagReason] = useState('');
+  const [flagBusy, setFlagBusy] = useState(false);
+
+  const handleFlagSubmit = async (e) => {
+    e.preventDefault();
+    if (flagBusy) return;
+    setFlagBusy(true);
+    try {
+      await itemsAPI.flag(id, flagReason);
+      notify.success('Report flagged for administrator review.', 'Report Flagged');
+      setShowFlagForm(false);
+      setFlagReason('');
+    } catch (err) {
+      notify.error(getSafeErrorMessage(err, 'general'), 'Flag Report');
+    } finally {
+      setFlagBusy(false);
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -55,6 +77,7 @@ export default function ItemDetailPage() {
 
   const images = item.images || [];
   const mainImg = images[activeImageIdx]?.url ? resolveImageUrl(images[activeImageIdx].url) : null;
+  const isAdmin = user?.role === 'admin';
 
   return (
     <div className="max-w-5xl mx-auto px-5 sm:px-8 py-8 space-y-6">
@@ -146,18 +169,64 @@ export default function ItemDetailPage() {
               Private identifying details are securely stored and hidden from public view.
             </div>
           )}
+
+          {user && user._id !== (item.userId?._id || item.userId) && (
+            <div className="pt-2">
+              {!showFlagForm ? (
+                <button
+                  type="button"
+                  onClick={() => setShowFlagForm(true)}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#64748B] hover:text-[#DC2626] cursor-pointer"
+                >
+                  <Flag className="w-3.5 h-3.5" />
+                  Flag suspicious or fake report
+                </button>
+              ) : (
+                <form onSubmit={handleFlagSubmit} className="p-3 rounded-lg bg-[#F3F4F6] border border-[#E5E7EB] space-y-2">
+                  <input
+                    type="text"
+                    required
+                    minLength={5}
+                    value={flagReason}
+                    onChange={(e) => setFlagReason(e.target.value)}
+                    placeholder="Reason (e.g., misleading details, spam, duplicate)..."
+                    className="w-full px-3 py-2 rounded-lg bg-white border border-[#E5E7EB] text-xs text-[#1F2937]"
+                  />
+                  <div className="flex gap-2">
+                    <button
+                      type="submit"
+                      disabled={flagBusy}
+                      className="px-3 py-1.5 rounded-lg bg-[#DC2626] text-white text-xs font-semibold cursor-pointer"
+                    >
+                      {flagBusy ? 'Submitting...' : 'Submit Flag'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowFlagForm(false)}
+                      className="px-3 py-1.5 rounded-lg bg-white border border-[#E5E7EB] text-xs text-[#64748B] cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
-      {item.aiAnalysis?.object && (
-        <div className="saas-card p-6 space-y-3">
-          <div className="flex items-center justify-between">
+      {/* Admin-only Internal AI Inspection Report */}
+      {isAdmin && item.aiAnalysis?.object && (
+        <div className="saas-card p-6 space-y-3 border-orange-200">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-xs font-bold uppercase tracking-wider text-[#FF6500] flex items-center gap-2">
-              <Sparkles className="w-4 h-4" />
-              Image Intelligence Agent Extraction
+              <ShieldCheck className="w-4 h-4" />
+              Admin Internal AI Analysis Report
             </h2>
             <span className="text-xs text-[#64748B]">
-              Confidence: {Math.round((item.aiAnalysis.confidence || 0) * 100)}% ({item.aiAnalysis.source})
+              Source: <strong>{item.aiAnalysis.source}</strong> • Status:{' '}
+              <strong>{item.aiAnalysis.processingStatus || 'analyzed'}</strong> • Confidence:{' '}
+              <strong>{Math.round((item.aiAnalysis.confidence || 0) * 100)}%</strong>
             </span>
           </div>
           <p className="text-sm text-[#1F2937]">{item.aiAnalysis.summary}</p>
@@ -177,38 +246,53 @@ export default function ItemDetailPage() {
         </div>
       )}
 
-      {matches.length > 0 && (
-        <div className="saas-card p-6 space-y-4">
+      {/* Associated Potential Matches */}
+      <div className="saas-card p-6 space-y-4">
+        <div className="flex items-center justify-between">
           <h2 className="text-base font-bold text-[#1F2937] flex items-center gap-2">
             <GitMerge className="w-5 h-5 text-[#FF6500]" />
-            Associated Matches
+            Potential Matches ({matches.length})
           </h2>
-          <div className="space-y-3">
-            {matches.map((m) => (
-              <div
-                key={m._id}
-                className="p-4 rounded-xl bg-[#F3F4F6]/60 border border-[#E5E7EB] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-              >
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className={`font-bold text-sm ${getScoreColor(m.overallScore)}`}>{m.overallScore}% Confidence</span>
-                    <StatusBadge status={m.status} size="xs" />
-                  </div>
-                  <p className="text-xs text-[#64748B] mt-1">{m.matchExplanation}</p>
-                </div>
-                {user && (
-                  <Link
-                    to={`/matches/${m._id}`}
-                    className="px-4 py-2 rounded-lg bg-[#FF6500] hover:bg-[#EA580C] text-white text-xs font-semibold shrink-0 text-center"
-                  >
-                    View Match Details
-                  </Link>
-                )}
-              </div>
-            ))}
-          </div>
         </div>
-      )}
+
+        {matches.length === 0 ? (
+          <p className="text-xs text-[#64748B]">
+            No potential matches have been identified for this report yet. You will be notified if a matching item is reported.
+          </p>
+        ) : (
+          <div className="space-y-3">
+            {matches.map((m) => {
+              const other = item.reportType === 'lost' ? m.foundItemId : m.lostItemId;
+              return (
+                <div
+                  key={m._id}
+                  className="p-4 rounded-xl bg-[#F3F4F6]/60 border border-[#E5E7EB] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-bold text-[#1F2937]">
+                        {other?.itemName || 'Matched Item'}
+                      </span>
+                      <StatusBadge status={m.status} size="xs" />
+                    </div>
+                    <p className="text-xs text-[#64748B] mt-1">
+                      {other?.location} • Ownership verification is required to confirm this match.
+                    </p>
+                  </div>
+                  {user && (
+                    <Link
+                      to={`/matches/${m._id}`}
+                      className="px-4 py-2 rounded-lg bg-[#FF6500] hover:bg-[#EA580C] text-white text-xs font-semibold shrink-0 text-center"
+                    >
+                      Review Potential Match
+                    </Link>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

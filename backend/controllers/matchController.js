@@ -1,6 +1,7 @@
 import Match from '../models/Match.js';
 import ItemReport from '../models/ItemReport.js';
 import Verification from '../models/Verification.js';
+import Dispute from '../models/Dispute.js';
 import { OwnershipVerificationAgent } from '../agents/ownershipVerificationAgent.js';
 import { AgentOrchestrator } from '../orchestrator/agentOrchestrator.js';
 
@@ -51,9 +52,15 @@ export const getMatchById = async (req, res, next) => {
     }
 
     const verification = await Verification.findOne({ matchId: match._id });
+    const disputes = await Dispute.find({
+      $or: [{ matchId: match._id }, { foundItemId: match.foundItemId._id }],
+      status: { $in: ['Open', 'Under Review'] },
+    }).select('type status description evidence createdAt');
+
     res.json({
       match: sanitizeMatchForUser(match, req.user),
       verification,
+      disputes,
     });
   } catch (error) {
     next(error);
@@ -145,11 +152,114 @@ export const submitVerificationAnswers = async (req, res, next) => {
   }
 };
 
+export const rejectMatch = async (req, res, next) => {
+  try {
+    const match = await Match.findById(req.params.id).populate('lostItemId').populate('foundItemId');
+    if (!match) {
+      return res.status(404).json({ message: 'Match not found' });
+    }
+
+    const isParticipant =
+      match.lostItemId.userId.toString() === req.user._id.toString() ||
+      match.foundItemId.userId.toString() === req.user._id.toString() ||
+      req.user.role === 'admin';
+
+    if (!isParticipant) {
+      return res.status(403).json({ message: 'Unauthorized to update this match' });
+    }
+
+    match.status = 'Rejected';
+    match.verificationStatus = 'Failed';
+    await match.save();
+
+    res.json({
+      match: sanitizeMatchForUser(match, req.user),
+      message: 'Potential match marked as not a match.',
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const submitMatchDispute = async (req, res, next) => {
+  try {
+    const { type = 'ownership_dispute', description = '', evidenceNote = '' } = req.body || {};
+    if (!['ownership_dispute', 'multiple_claims', 'incorrect_match'].includes(type)) {
+      return res.status(400).json({ message: 'Invalid dispute or issue type' });
+    }
+    const cleanDesc = (description || '').trim();
+    if (cleanDesc.length < 5) {
+      return res.status(400).json({ message: 'Please provide details (at least 5 characters) explaining the issue or dispute.' });
+    }
+
+    const match = await Match.findById(req.params.id).populate('lostItemId').populate('foundItemId');
+    if (!match) {
+      return res.status(404).json({ message: 'Match not found' });
+    }
+
+    const isParticipant =
+      match.lostItemId.userId.toString() === req.user._id.toString() ||
+      match.foundItemId.userId.toString() === req.user._id.toString() ||
+      req.user.role === 'admin';
+    if (!isParticipant) {
+      return res.status(403).json({ message: 'Only participants involved in this match can submit a dispute or issue.' });
+    }
+
+    let dispute = await Dispute.findOne({
+      $or: [{ matchId: match._id }, { foundItemId: match.foundItemId._id, type }],
+      type,
+      status: { $in: ['Open', 'Under Review'] },
+    });
+
+    if (dispute) {
+      if (evidenceNote.trim()) {
+        dispute.evidence.push({ userId: req.user._id, note: evidenceNote.trim() });
+      } else {
+        dispute.evidence.push({ userId: req.user._id, note: cleanDesc });
+      }
+      if (!dispute.claimantIds.some((id) => id.toString() === req.user._id.toString())) {
+        dispute.claimantIds.push(req.user._id);
+      }
+      await dispute.save();
+    } else {
+      dispute = await Dispute.create({
+        foundItemId: match.foundItemId._id,
+        matchId: match._id,
+        type,
+        reportedBy: req.user._id,
+        claimantIds: [match.lostItemId.userId, req.user._id],
+        description: cleanDesc,
+        evidence: evidenceNote.trim()
+          ? [{ userId: req.user._id, note: evidenceNote.trim() }]
+          : [{ userId: req.user._id, note: cleanDesc }],
+        status: 'Open',
+      });
+    }
+
+    if (type !== 'incorrect_match' && match.status !== 'Recovered') {
+      match.status = 'Admin Review';
+      match.verificationStatus = 'Admin Review';
+      await match.save();
+    }
+
+    res.status(201).json({
+      dispute,
+      message:
+        type === 'incorrect_match'
+          ? 'Incorrect match reported for administrator review.'
+          : 'Dispute and evidence submitted for administrator review.',
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 function sanitizeMatchForUser(matchDoc, user) {
   const obj = matchDoc.toObject ? matchDoc.toObject() : { ...matchDoc };
   const allowContact =
     user.role === 'admin' ||
-    (['Handover Scheduled', 'Recovered'].includes(obj.status) && obj.handover?.adminApproved);
+    (['Handover Scheduled', 'Recovered'].includes(obj.status) &&
+      (obj.verificationStatus === 'Passed' || obj.handover?.adminApproved));
 
   if (!allowContact) {
     if (obj.lostItemId?.userId && typeof obj.lostItemId.userId === 'object') {

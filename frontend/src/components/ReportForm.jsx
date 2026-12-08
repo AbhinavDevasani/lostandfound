@@ -1,12 +1,33 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Bot, CheckCircle2, ImagePlus, Lock, MapPin, Sparkles, X } from 'lucide-react';
-import { itemsAPI } from '../services/api';
-import { CAMPUS_LOCATION_SUGGESTIONS, CATEGORIES } from '../utils/constants';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  GitMerge,
+  ImagePlus,
+  Lock,
+  MapPin,
+  Search,
+  X,
+} from 'lucide-react';
+import { itemsAPI, resolveImageUrl } from '../services/api';
+import { CAMPUS_LOCATION_SUGGESTIONS, CATEGORIES, formatDateTime } from '../utils/constants';
+import { useMessages } from '../context/MessageContext';
+import {
+  CONTEXT_MESSAGES,
+  getReportSummaryMessages,
+  getSafeErrorMessage,
+} from '../utils/messages';
+import StatusBadge from './StatusBadge';
+
+const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif'];
+const MAX_IMAGE_SIZE_BYTES = 6 * 1024 * 1024;
 
 export default function ReportForm({ reportType }) {
   const isFound = reportType === 'found';
   const navigate = useNavigate();
+  const { notify } = useMessages();
+  const submitLockRef = useRef(false);
 
   const [form, setForm] = useState({
     itemName: '',
@@ -27,10 +48,32 @@ export default function ReportForm({ reportType }) {
   const [result, setResult] = useState(null);
 
   const handleFileChange = (e) => {
-    const selected = Array.from(e.target.files || []).slice(0, 4);
-    setFiles((prev) => [...prev, ...selected].slice(0, 4));
-    const newUrls = selected.map((f) => URL.createObjectURL(f));
-    setPreviews((prev) => [...prev, ...newUrls].slice(0, 4));
+    const incoming = Array.from(e.target.files || []);
+    if (!incoming.length) return;
+
+    const validFiles = [];
+    for (const file of incoming) {
+      if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+        notify.warning(CONTEXT_MESSAGES.image_upload.invalidType, 'Image Upload');
+        continue;
+      }
+      if (file.size > MAX_IMAGE_SIZE_BYTES) {
+        notify.warning(CONTEXT_MESSAGES.image_upload.tooLarge, 'Image Upload');
+        continue;
+      }
+      validFiles.push(file);
+    }
+
+    if (files.length + validFiles.length > 4) {
+      notify.info(CONTEXT_MESSAGES.image_upload.tooMany, 'Image Upload');
+    }
+
+    const accepted = validFiles.slice(0, Math.max(0, 4 - files.length));
+    if (accepted.length > 0) {
+      setFiles((prev) => [...prev, ...accepted]);
+      setPreviews((prev) => [...prev, ...accepted.map((f) => URL.createObjectURL(f))]);
+    }
+    e.target.value = '';
   };
 
   const removeImage = (idx) => {
@@ -40,6 +83,9 @@ export default function ReportForm({ reportType }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitLockRef.current || submitting) return;
+
+    submitLockRef.current = true;
     setError('');
     setSubmitting(true);
 
@@ -52,93 +98,165 @@ export default function ReportForm({ reportType }) {
       files.forEach((f) => fd.append('images', f));
 
       const res = isFound ? await itemsAPI.createFound(fd) : await itemsAPI.createLost(fd);
-      setResult(res.data);
+      const data = res.data;
+      setResult(data);
+
+      const feedback =
+        data.userFeedback ||
+        getReportSummaryMessages({
+          reportType,
+          matches: data.matches || [],
+          imageProcessingFailed: false,
+        });
+
+      notify.success(feedback.submissionMessage, isFound ? 'Found Report' : 'Lost Report');
+      if (feedback.imageWarning) {
+        notify.warning(feedback.imageWarning, 'Image Upload');
+      }
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to submit item report.');
+      const safeErr = getSafeErrorMessage(err, isFound ? 'found_report' : 'lost_report');
+      setError(safeErr);
+      notify.error(safeErr, isFound ? 'Found Report' : 'Lost Report');
     } finally {
       setSubmitting(false);
+      submitLockRef.current = false;
     }
   };
 
   if (result) {
-    const { item, orchestration, matches } = result;
+    const { item, matches = [], userFeedback } = result;
+    const summary =
+      userFeedback ||
+      getReportSummaryMessages({
+        reportType,
+        matches,
+        imageProcessingFailed: false,
+      });
+
     return (
       <div className="max-w-3xl mx-auto px-5 py-10">
-        <div className="saas-card p-8 border-green-200 space-y-6">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-xl bg-green-50 text-[#16A34A] flex items-center justify-center border border-green-200">
+        <div className="saas-card p-6 sm:p-8 space-y-6">
+          {/* Clean Submission Confirmation */}
+          <div className="flex items-start gap-3">
+            <div className="w-11 h-11 rounded-xl bg-green-50 text-[#16A34A] flex items-center justify-center border border-green-200 shrink-0">
               <CheckCircle2 className="w-6 h-6" />
             </div>
-            <div>
-              <h1 className="text-xl font-bold text-[#1F2937]">Report Submitted &amp; Processed</h1>
-              <p className="text-xs text-[#64748B]">
-                All 5 agents finished processing &quot;{item.itemName}&quot;.
+            <div className="flex-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h1 className="text-xl font-bold text-[#1F2937]">
+                  {isFound ? 'Found Item Report Submitted' : 'Lost Item Report Submitted'}
+                </h1>
+                <StatusBadge status={item.status} />
+              </div>
+              <p className="text-sm text-[#16A34A] font-medium mt-1">
+                {summary.submissionMessage}
               </p>
             </div>
           </div>
 
-          <div className="p-4 rounded-xl bg-[#F3F4F6] border border-[#E5E7EB] space-y-2">
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#FF6500]">
-              <Sparkles className="w-4 h-4" />
-              Image Intelligence Agent ({item.aiAnalysis?.source || 'analyzed'})
+          {/* Image Warning (only when uploaded image processing failed) */}
+          {summary.imageWarning && (
+            <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-3 text-xs text-amber-900">
+              <AlertTriangle className="w-4 h-4 text-[#F59E0B] shrink-0 mt-0.5" />
+              <span>{summary.imageWarning}</span>
             </div>
-            <p className="text-xs text-[#1F2937]">{item.aiAnalysis?.summary}</p>
-            <div className="flex flex-wrap gap-2 pt-1">
-              {item.aiAnalysis?.object && (
-                <span className="px-2.5 py-1 rounded-md bg-white border border-[#E5E7EB] text-xs text-[#1F2937]">
-                  Object: {item.aiAnalysis.object}
-                </span>
-              )}
-              {item.aiAnalysis?.color && (
-                <span className="px-2.5 py-1 rounded-md bg-white border border-[#E5E7EB] text-xs text-[#1F2937]">
-                  Color: {item.aiAnalysis.color}
-                </span>
-              )}
-              {(item.aiAnalysis?.features || []).map((feat) => (
-                <span key={feat} className="px-2.5 py-1 rounded-md bg-orange-50 border border-orange-200 text-xs text-[#FF6500]">
-                  {feat}
-                </span>
-              ))}
-            </div>
-          </div>
+          )}
 
-          <div className="p-4 rounded-xl bg-[#F3F4F6] border border-[#E5E7EB]">
-            <div className="text-xs font-bold uppercase tracking-wider text-[#1F2937] mb-1.5">
-              Intelligent Matching Agent
+          {/* User-Friendly Potential Matches Result */}
+          <div className="p-5 rounded-xl bg-[#F3F4F6] border border-[#E5E7EB] space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-bold text-[#1F2937] flex items-center gap-2">
+                {matches.length > 0 ? (
+                  <GitMerge className="w-4 h-4 text-[#FF6500]" />
+                ) : (
+                  <Search className="w-4 h-4 text-[#64748B]" />
+                )}
+                {matches.length > 0
+                  ? `${matches.length} Potential ${matches.length === 1 ? 'Match' : 'Matches'} Found`
+                  : 'Matching Status'}
+              </h2>
+              {matches.length > 0 && (
+                <span className="text-[11px] font-medium text-[#64748B]">
+                  Verification required before handover
+                </span>
+              )}
             </div>
-            <p className="text-xs text-[#64748B]">
-              Detected <strong className="text-[#1F2937]">{orchestration?.matchesFound || 0}</strong> potential match(es).{' '}
-              {orchestration?.verificationsPrepared > 0 &&
-                `Prepared ${orchestration.verificationsPrepared} ownership verification challenge(s).`}
-            </p>
-            {matches?.length > 0 && (
-              <div className="mt-3 space-y-2">
-                {matches.map((m) => (
-                  <button
-                    key={m._id}
-                    onClick={() => navigate(`/matches/${m._id}`)}
-                    className="w-full text-left p-3 rounded-lg bg-white border border-[#E5E7EB] hover:border-[#FF6500] flex items-center justify-between transition-colors cursor-pointer"
-                  >
-                    <span className="text-xs font-semibold text-[#1F2937]">
-                      {m.lostItemId?.itemName} ↔ {m.foundItemId?.itemName}
-                    </span>
-                    <span className="text-xs font-bold text-[#FF6500]">{m.overallScore}% Match →</span>
-                  </button>
-                ))}
+
+            <p className="text-xs text-[#64748B] leading-relaxed">{summary.matchMessage}</p>
+
+            {matches.length > 0 && (
+              <div className="space-y-2.5">
+                {matches.map((m) => {
+                  const candidateItem = isFound ? m.lostItemId : m.foundItemId;
+                  const thumb = candidateItem?.images?.[0]?.url
+                    ? resolveImageUrl(candidateItem.images[0].url)
+                    : null;
+
+                  return (
+                    <div
+                      key={m._id}
+                      className="p-3.5 rounded-xl bg-white border border-[#E5E7EB] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        {thumb && (
+                          <img
+                            src={thumb}
+                            alt={candidateItem?.itemName}
+                            className="w-12 h-12 rounded-lg object-cover border border-[#E5E7EB] shrink-0"
+                          />
+                        )}
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <p className="text-xs font-bold text-[#1F2937] truncate">
+                              {candidateItem?.itemName || 'Matched Item'}
+                            </p>
+                            <StatusBadge status="Potential Match" size="xs" />
+                          </div>
+                          <p className="text-[11px] text-[#64748B] mt-0.5 truncate">
+                            {candidateItem?.location} • {formatDateTime(candidateItem?.timestamp)}
+                          </p>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/matches/${m._id}`)}
+                        className="px-3.5 py-2 rounded-lg bg-[#FF6500] hover:bg-[#EA580C] text-white text-xs font-semibold shrink-0 cursor-pointer"
+                      >
+                        Review Potential Match
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
 
           <div className="flex flex-wrap gap-3">
+            {matches.length > 0 && (
+              <button
+                type="button"
+                onClick={() => navigate('/matches')}
+                className="px-4 py-2.5 rounded-lg bg-[#FF6500] hover:bg-[#EA580C] text-white text-xs font-semibold cursor-pointer"
+              >
+                Review Potential Matches
+              </button>
+            )}
             <button
+              type="button"
               onClick={() => navigate(`/items/${item._id}`)}
-              className="px-4 py-2 rounded-lg bg-[#FF6500] hover:bg-[#EA580C] text-white text-xs font-semibold cursor-pointer"
+              className={`px-4 py-2.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                matches.length > 0
+                  ? 'bg-white hover:bg-gray-50 border border-[#E5E7EB] text-[#1F2937]'
+                  : 'bg-[#FF6500] hover:bg-[#EA580C] text-white'
+              }`}
             >
-              View Report Details
+              View Your Report
             </button>
             <button
+              type="button"
               onClick={() => navigate('/dashboard')}
-              className="px-4 py-2 rounded-lg bg-white hover:bg-gray-50 border border-[#E5E7EB] text-[#1F2937] text-xs font-semibold cursor-pointer"
+              className="px-4 py-2.5 rounded-lg bg-white hover:bg-gray-50 border border-[#E5E7EB] text-[#1F2937] text-xs font-semibold cursor-pointer"
             >
               Go to Dashboard
             </button>
@@ -154,7 +272,9 @@ export default function ReportForm({ reportType }) {
         <div className="border-b border-[#E5E7EB] pb-4">
           <span
             className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider mb-2 ${
-              isFound ? 'bg-green-50 text-[#16A34A] border border-green-200' : 'bg-red-50 text-[#DC2626] border border-red-200'
+              isFound
+                ? 'bg-green-50 text-[#16A34A] border border-green-200'
+                : 'bg-red-50 text-[#DC2626] border border-red-200'
             }`}
           >
             {isFound ? 'Found Item Submission' : 'Lost Item Submission'}
@@ -165,7 +285,7 @@ export default function ReportForm({ reportType }) {
           <p className="text-xs text-[#64748B] mt-1">
             {isFound
               ? 'Provide item details and private identifying clues used to verify the rightful owner.'
-              : 'Provide accurate details and photos—our AI agents will automatically search for matching found items.'}
+              : 'Provide accurate details and clear photos so we can check for matching found items.'}
           </p>
         </div>
 
@@ -323,9 +443,7 @@ export default function ReportForm({ reportType }) {
 
           {/* Section 4: Image Upload */}
           <div className="space-y-3 pt-4 border-t border-[#E5E7EB]">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-[#64748B]">
-              {isFound ? '3. Upload Photos' : '3. Upload Photos'}
-            </h2>
+            <h2 className="text-xs font-bold uppercase tracking-wider text-[#64748B]">3. Upload Photos</h2>
             <label className="flex flex-col items-center justify-center p-6 rounded-xl border-2 border-dashed border-[#E5E7EB] hover:border-[#FF6500] bg-[#F3F4F6]/60 cursor-pointer transition-colors">
               <ImagePlus className="w-6 h-6 text-[#FF6500] mb-1.5" />
               <span className="text-xs font-semibold text-[#1F2937]">Drag &amp; drop or click to upload photos</span>
@@ -359,13 +477,12 @@ export default function ReportForm({ reportType }) {
             {submitting ? (
               <>
                 <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                Processing with AI Agents...
+                {isFound ? 'Submitting Found Item Report...' : 'Submitting Lost Item Report...'}
               </>
+            ) : isFound ? (
+              'Submit Found Item Report'
             ) : (
-              <>
-                <Bot className="w-4 h-4" />
-                {isFound ? 'Submit Found Report' : 'Submit Lost Report'}
-              </>
+              'Submit Lost Item Report'
             )}
           </button>
         </form>

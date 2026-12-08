@@ -2,9 +2,12 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Lock, Mail, SearchCheck, User } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useMessages } from '../context/MessageContext';
+import { CONTEXT_MESSAGES, getSafeErrorMessage } from '../utils/messages';
 
 export default function RegisterPage() {
   const { register } = useAuth();
+  const { notify } = useMessages();
   const navigate = useNavigate();
 
   const [name, setName] = useState('');
@@ -19,9 +22,12 @@ export default function RegisterPage() {
     setSubmitting(true);
     try {
       await register(name, email, password);
+      notify.success(CONTEXT_MESSAGES.register.success, 'Account Created');
       navigate('/dashboard', { replace: true });
     } catch (err) {
-      setError(err.response?.data?.message || 'Registration failed.');
+      const msg = getSafeErrorMessage(err, 'register');
+      setError(msg);
+      notify.error(msg, 'Registration');
     } finally {
       setSubmitting(false);
     }

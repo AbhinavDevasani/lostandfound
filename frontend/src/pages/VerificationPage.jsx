@@ -10,11 +10,14 @@ import {
   XCircle,
 } from 'lucide-react';
 import { verificationAPI } from '../services/api';
+import { useMessages } from '../context/MessageContext';
 import StatusBadge from '../components/StatusBadge';
 import { SkeletonDetailPanel } from '../components/Skeletons';
+import { CONTEXT_MESSAGES, getSafeErrorMessage } from '../utils/messages';
 
 export default function VerificationPage() {
   const { matchId } = useParams();
+  const { notify } = useMessages();
   const [verification, setVerification] = useState(null);
   const [match, setMatch] = useState(null);
   const [answers, setAnswers] = useState({});
@@ -37,7 +40,7 @@ export default function VerificationPage() {
         setAnswers(existingMap);
       })
       .catch((err) => {
-        if (active) setError(err.response?.data?.message || 'Failed to load verification challenge.');
+        if (active) setError(getSafeErrorMessage(err, 'verification'));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -49,6 +52,7 @@ export default function VerificationPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitting) return;
     setError('');
     setSubmitting(true);
 
@@ -61,8 +65,19 @@ export default function VerificationPage() {
       const res = await verificationAPI.submitAnswers(matchId, payload);
       setVerification(res.data.verification);
       setMatch(res.data.match);
+
+      const st = res.data.verification?.status;
+      if (st === 'Passed') {
+        notify.success(CONTEXT_MESSAGES.verification.passed, 'Ownership Verified');
+      } else if (st === 'Admin Review') {
+        notify.info(CONTEXT_MESSAGES.verification.review, 'Verification Under Review');
+      } else {
+        notify.warning(CONTEXT_MESSAGES.verification.failed, 'Verification Unsuccessful');
+      }
     } catch (err) {
-      setError(err.response?.data?.message || 'Verification submission failed.');
+      const msg = getSafeErrorMessage(err, 'verification');
+      setError(msg);
+      notify.error(msg, 'Ownership Verification');
     } finally {
       setSubmitting(false);
     }
@@ -86,7 +101,7 @@ export default function VerificationPage() {
         className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#64748B] hover:text-[#1F2937]"
       >
         <ArrowLeft className="w-4 h-4" />
-        Back to Match Details
+        Back to Potential Match Details
       </Link>
 
       <div className="saas-card p-6 sm:p-8 space-y-6">
@@ -94,12 +109,12 @@ export default function VerificationPage() {
           <div>
             <div className="flex items-center gap-2 text-[#FF6500] text-xs font-bold uppercase tracking-wider mb-1">
               <Lock className="w-4 h-4" />
-              Ownership Verification Agent
+              Ownership Verification
             </div>
-            <h1 className="text-2xl font-bold text-[#1F2937]">Verify Ownership Claim</h1>
+            <h1 className="text-2xl font-bold text-[#1F2937]">Verify Your Ownership</h1>
             <p className="text-xs text-[#64748B] mt-1">
               Item: <strong className="text-[#1F2937]">{match?.foundItemId?.itemName || 'Matched Item'}</strong>.
-              Answer these confidential challenge questions generated from private finder records.
+              Please answer these confidential questions based on details only the owner would know.
             </p>
           </div>
           <StatusBadge status={verification?.status || 'Pending'} />
@@ -132,25 +147,9 @@ export default function VerificationPage() {
                 )}
                 Verification Result: {verification.status}
               </div>
-              <span className="text-xs font-extrabold text-[#1F2937]">
-                Score: {evalData.score}% ({evalData.confidenceLevel})
-              </span>
             </div>
 
             <p className="text-xs text-[#1F2937]">{evalData.summary}</p>
-
-            {evalData.questionFeedback?.length > 0 && (
-              <div className="space-y-2 pt-2 border-t border-black/10">
-                {evalData.questionFeedback.map((fb) => (
-                  <div key={fb.questionId} className="text-xs flex items-start gap-2">
-                    <span className={fb.matched ? 'text-[#16A34A] font-bold' : 'text-[#DC2626] font-bold'}>
-                      [{fb.questionId.toUpperCase()}] {fb.matched ? 'Matched' : 'Unmatched'}:
-                    </span>
-                    <span className="text-[#1F2937]">{fb.reasoning}</span>
-                  </div>
-                ))}
-              </div>
-            )}
 
             {verification.status === 'Passed' && (
               <div className="pt-2">
@@ -171,7 +170,6 @@ export default function VerificationPage() {
             <div key={q.id} className="p-4 rounded-xl bg-[#F3F4F6]/60 border border-[#E5E7EB] space-y-2">
               <div className="flex items-center justify-between text-xs text-[#FF6500] font-bold">
                 <span>Question {idx + 1}</span>
-                <span className="uppercase tracking-wider text-[10px] text-[#64748B]">{q.focusArea}</span>
               </div>
               <label className="block text-sm font-semibold text-[#1F2937]">{q.question}</label>
               <input
@@ -193,7 +191,7 @@ export default function VerificationPage() {
               className="w-full py-3 rounded-lg bg-[#FF6500] hover:bg-[#EA580C] disabled:opacity-60 text-white font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer"
             >
               <Send className="w-4 h-4" />
-              {submitting ? 'Evaluating Answers...' : 'Submit Ownership Verification'}
+              {submitting ? 'Submitting Answers...' : 'Submit Ownership Verification'}
             </button>
           )}
         </form>

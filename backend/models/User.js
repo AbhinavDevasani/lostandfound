@@ -28,6 +28,18 @@ const userSchema = new mongoose.Schema(
       enum: ['user', 'admin'],
       default: 'user',
     },
+    isSuspended: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+    suspensionReason: {
+      type: String,
+      default: '',
+    },
+    suspendedAt: {
+      type: Date,
+    },
   },
   { timestamps: true }
 );

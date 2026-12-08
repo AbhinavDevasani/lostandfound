@@ -137,8 +137,28 @@ async function runVerification() {
 
     const lostRes = await jsonReq('/items/lost', { method: 'POST', token: testUserToken, body: lostFd });
     assert.strictEqual(lostRes.status, 201);
-    assert(lostRes.data.item.aiAnalysis?.object);
-    console.log('✓ Lost report submission & Image Intelligence Agent passed');
+    assert.strictEqual(lostRes.data.item.aiAnalysis, undefined, 'Internal AI report must be hidden from normal users');
+    assert.strictEqual(lostRes.data.orchestration, undefined, 'Orchestration details must be hidden from normal users');
+    assert.strictEqual(
+      lostRes.data.userFeedback.submissionMessage,
+      'Your lost item report has been submitted successfully.'
+    );
+    assert.strictEqual(
+      lostRes.data.userFeedback.matchMessage,
+      "We couldn't find any matching items right now. Don't worry! Your report has been saved, and we'll notify you if a potential match is found."
+    );
+    console.log('✓ Lost report without matches & user-safe feedback passed');
+
+    // Duplicate submission prevention check (409)
+    const dupLostFd = new FormData();
+    dupLostFd.append('itemName', 'Silver Keychain with Car Fob');
+    dupLostFd.append('category', 'keys');
+    dupLostFd.append('colour', 'Silver');
+    dupLostFd.append('location', 'Sports Complex & Gym');
+    dupLostFd.append('description', 'Duplicate submission test.');
+    const dupRes = await jsonReq('/items/lost', { method: 'POST', token: testUserToken, body: dupLostFd });
+    assert.strictEqual(dupRes.status, 409);
+    console.log('✓ Duplicate submission prevention (409) passed');
 
     const foundFd = new FormData();
     foundFd.append('itemName', 'Honda Key Fob on Keyring');
@@ -157,7 +177,86 @@ async function runVerification() {
     const newMatch = foundRes.data.matches[0];
     assert(newMatch.overallScore >= 60, `Expected high match score, got ${newMatch.overallScore}`);
     assert.strictEqual(foundRes.data.item.privateIdentifyingDetails, undefined, 'Private details leaked in POST response!');
-    console.log(`✓ Found report submission & Intelligent Matching Agent passed (Score: ${newMatch.overallScore}%)`);
+    assert.strictEqual(foundRes.data.item.aiAnalysis, undefined, 'Internal AI report leaked to normal user!');
+    assert.strictEqual(
+      foundRes.data.userFeedback.matchMessage,
+      'We found some potentially matching lost-item reports. You can review the results below.'
+    );
+    console.log(`✓ Found report with matches & user-safe feedback passed (Score: ${newMatch.overallScore}%)`);
+
+    // Found report without matches
+    const foundNoMatchFd = new FormData();
+    foundNoMatchFd.append('itemName', 'Brass Padlock Key');
+    foundNoMatchFd.append('category', 'keys');
+    foundNoMatchFd.append('colour', 'Gold');
+    foundNoMatchFd.append('location', 'North Gate');
+    foundNoMatchFd.append('description', 'Single brass padlock key with number 19 stamped on it.');
+    foundNoMatchFd.append('privateIdentifyingDetails', 'Stamped with code AB19 on reverse side.');
+    const foundNoMatchRes = await jsonReq('/items/found', { method: 'POST', token: alexToken, body: foundNoMatchFd });
+    assert.strictEqual(foundNoMatchRes.status, 201);
+    assert.strictEqual(
+      foundNoMatchRes.data.userFeedback.matchMessage,
+      'No matching lost-item reports were found at the moment. Your found-item report has been saved.'
+    );
+    console.log('✓ Found report without matches passed');
+
+    // Lost report WITH matches + simulated image processing failure (corrupt image bytes)
+    const badPngBlob = new Blob([Buffer.from('not-a-valid-png-image')], { type: 'image/png' });
+    const lostMatchBadImgFd = new FormData();
+    lostMatchBadImgFd.append('itemName', 'Padlock Key Gold');
+    lostMatchBadImgFd.append('category', 'keys');
+    lostMatchBadImgFd.append('colour', 'Gold');
+    lostMatchBadImgFd.append('location', 'North Gate');
+    lostMatchBadImgFd.append('description', 'Lost a single gold/brass padlock key near North Gate.');
+    lostMatchBadImgFd.append('images', badPngBlob, 'corrupt.png');
+    const lostMatchBadImgRes = await jsonReq('/items/lost', {
+      method: 'POST',
+      token: testUserToken,
+      body: lostMatchBadImgFd,
+    });
+    assert.strictEqual(lostMatchBadImgRes.status, 201);
+    assert(lostMatchBadImgRes.data.matches.length >= 1);
+    assert.strictEqual(
+      lostMatchBadImgRes.data.userFeedback.matchMessage,
+      'Good news! We found some potentially matching items. Please review the results below to see if any belong to you.'
+    );
+    assert.strictEqual(
+      lostMatchBadImgRes.data.userFeedback.imageWarning,
+      "We couldn't analyze your image. Please try uploading another clear image."
+    );
+    console.log('✓ Lost report with matches & image failure fallback warning passed');
+
+    // Same-user lost & found matching check
+    const sameLostFd = new FormData();
+    sameLostFd.append('itemName', 'Black Leather Jacket');
+    sameLostFd.append('category', 'personal_accessory');
+    sameLostFd.append('colour', 'Black');
+    sameLostFd.append('location', 'Hyderabad');
+    sameLostFd.append('description', 'Black leather jacket lost near campus gate.');
+    const sameLostRes = await jsonReq('/items/lost', { method: 'POST', token: testUserToken, body: sameLostFd });
+    assert.strictEqual(sameLostRes.status, 201);
+
+    const sameFoundFd = new FormData();
+    sameFoundFd.append('itemName', 'Black Leather Jacket');
+    sameFoundFd.append('category', 'personal_accessory');
+    sameFoundFd.append('colour', 'Black');
+    sameFoundFd.append('location', 'hyderabad');
+    sameFoundFd.append('description', 'Found black leather jacket near campus gate.');
+    sameFoundFd.append('privateIdentifyingDetails', 'Small silver pin inside left lapel pocket.');
+    const sameFoundRes = await jsonReq('/items/found', { method: 'POST', token: testUserToken, body: sameFoundFd });
+    assert.strictEqual(sameFoundRes.status, 201);
+    assert(sameFoundRes.data.matches.length >= 1, 'Same-user lost and found reports should match!');
+    assert.strictEqual(
+      sameFoundRes.data.userFeedback.matchMessage,
+      'We found some potentially matching lost-item reports. You can review the results below.'
+    );
+    console.log('✓ Same-account lost & found matching + notification passed');
+
+    // Admin inspects item directly and sees full AI analysis
+    const adminItemView = await jsonReq(`/items/${lostRes.data.item._id}`, { token: adminToken });
+    assert.strictEqual(adminItemView.status, 200);
+    assert(adminItemView.data.item.aiAnalysis?.object, 'Admins must still see full internal AI analysis');
+    console.log('✓ Admin full AI report visibility verified');
 
     // 6. Verification flow on the new match (Test User is claimant)
     const verGet = await jsonReq(`/verification/${newMatch._id}`, { token: testUserToken });

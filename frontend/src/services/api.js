@@ -57,12 +57,15 @@ export const itemsAPI = {
     api.post('/items/found', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
     }),
+  flag: (id, reason) => api.post(`/items/${id}/flag`, { reason }),
 };
 
 export const matchesAPI = {
   getAll: () => api.get('/matches'),
   getById: (id) => api.get(`/matches/${id}`),
   initiateVerification: (id) => api.post(`/matches/${id}/verify`),
+  reject: (id) => api.post(`/matches/${id}/reject`),
+  submitDispute: (id, payload) => api.post(`/matches/${id}/dispute`, payload),
 };
 
 export const verificationAPI = {
@@ -83,8 +86,17 @@ export const recoveryAPI = {
 
 export const adminAPI = {
   getDashboard: () => api.get('/admin/dashboard'),
+  getAttention: () => api.get('/admin/attention'),
   getReports: (params) => api.get('/admin/reports', { params }),
+  removeReport: (id, reason) => api.patch(`/admin/reports/${id}/remove`, { reason }),
+  dismissFlag: (id, reason) => api.patch(`/admin/reports/${id}/dismiss-flag`, { reason }),
+  getUsers: () => api.get('/admin/users'),
+  suspendUser: (id, reason) => api.patch(`/admin/users/${id}/suspend`, { reason }),
+  reactivateUser: (id, reason) => api.patch(`/admin/users/${id}/reactivate`, { reason }),
+  getDisputes: (params) => api.get('/admin/disputes', { params }),
+  resolveDispute: (id, payload) => api.patch(`/admin/disputes/${id}/resolve`, payload),
   getAgentLogs: (params) => api.get('/admin/agent-logs', { params }),
+  getActivityLogs: () => api.get('/admin/activity-logs'),
   updateMatchStatus: (id, payload) => api.patch(`/admin/matches/${id}/status`, payload),
 };
 
