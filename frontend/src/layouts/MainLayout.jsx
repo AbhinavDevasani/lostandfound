@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { ArrowLeft, SearchCheck } from 'lucide-react';
 import Navbar from '../components/Navbar';
 import ToastNotification from '../components/ToastNotification';
-import ChatbotWidget from '../components/ChatbotWidget';
+import ChatbotLauncher from '../components/ChatbotLauncher';
 
 export default function MainLayout({ children }) {
   const location = useLocation();
@@ -29,7 +29,7 @@ export default function MainLayout({ children }) {
         </header>
         <main className="flex-1 flex items-center justify-center">{children}</main>
         <ToastNotification />
-        <ChatbotWidget />
+        <ChatbotLauncher />
       </div>
     );
   }
@@ -44,7 +44,7 @@ export default function MainLayout({ children }) {
         </footer>
       </div>
       <ToastNotification />
-      <ChatbotWidget />
+      <ChatbotLauncher />
     </div>
   );
 }

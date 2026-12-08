@@ -1,5 +1,4 @@
-import React, { createContext, useCallback, useContext, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import React, { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
 import { AlertCircle, AlertTriangle, CheckCircle2, Info, X } from 'lucide-react';
 
 const MessageContext = createContext(null);
@@ -44,6 +43,9 @@ export function MessageProvider({ children }) {
       if (lastShown && now - lastShown < 3000) {
         return;
       }
+      for (const [recentKey, shownAt] of recentKeysRef.current) {
+        if (now - shownAt >= 3000) recentKeysRef.current.delete(recentKey);
+      }
       recentKeysRef.current.set(dedupeKey, now);
 
       const id = `${now}-${Math.random().toString(36).slice(2, 7)}`;
@@ -58,31 +60,36 @@ export function MessageProvider({ children }) {
     [dismissMessage]
   );
 
-  const notify = {
-    success: (text, title = '', key) => showMessage({ type: 'success', title, text, key }),
-    error: (text, title = '', key) => showMessage({ type: 'error', title, text, key }),
-    warning: (text, title = '', key) => showMessage({ type: 'warning', title, text, key }),
-    info: (text, title = '', key) => showMessage({ type: 'info', title, text, key }),
-  };
+  const notify = useMemo(
+    () => ({
+      success: (text, title = '', key) => showMessage({ type: 'success', title, text, key }),
+      error: (text, title = '', key) => showMessage({ type: 'error', title, text, key }),
+      warning: (text, title = '', key) => showMessage({ type: 'warning', title, text, key }),
+      info: (text, title = '', key) => showMessage({ type: 'info', title, text, key }),
+    }),
+    [showMessage]
+  );
+  const contextValue = useMemo(
+    () => ({ notify, showMessage, dismissMessage }),
+    [notify, showMessage, dismissMessage]
+  );
 
   return (
-    <MessageContext.Provider value={{ notify, showMessage, dismissMessage }}>
+    <MessageContext.Provider value={contextValue}>
       {children}
 
       {/* Top-right clean non-overlapping toast stack */}
       <div className="fixed top-4 right-4 z-50 max-w-sm w-[calc(100vw-2rem)] space-y-2 pointer-events-none">
-        <AnimatePresence>
-          {messages.map((m) => {
-            const cfg = TYPE_STYLES[m.type] || TYPE_STYLES.info;
-            const Icon = cfg.Icon;
-            return (
-              <motion.div
-                key={m.id}
-                initial={{ opacity: 0, y: -10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                className={`pointer-events-auto rounded-xl border p-3.5 shadow-lg flex items-start gap-3 ${cfg.container}`}
-              >
+        {messages.map((m) => {
+          const cfg = TYPE_STYLES[m.type] || TYPE_STYLES.info;
+          const Icon = cfg.Icon;
+          return (
+            <div
+              key={m.id}
+              role={m.type === 'error' ? 'alert' : 'status'}
+              aria-live={m.type === 'error' ? 'assertive' : 'polite'}
+              className={`pointer-events-auto rounded-xl border p-3.5 shadow-lg flex items-start gap-3 ${cfg.container}`}
+            >
                 <div className={`p-1.5 rounded-lg shrink-0 ${cfg.iconWrap}`}>
                   <Icon className="w-4 h-4" />
                 </div>
@@ -98,10 +105,9 @@ export function MessageProvider({ children }) {
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
-              </motion.div>
-            );
-          })}
-        </AnimatePresence>
+            </div>
+          );
+        })}
       </div>
     </MessageContext.Provider>
   );

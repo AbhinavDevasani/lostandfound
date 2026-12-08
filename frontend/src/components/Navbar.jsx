@@ -52,7 +52,7 @@ export default function Navbar() {
         .toUpperCase()
     : 'U';
 
-  const SidebarContent = () => (
+  const sidebarContent = (
     <div className="flex flex-col h-full w-full bg-white border-r border-[#E5E7EB] px-3.5 py-5 justify-between overflow-y-auto">
       <div className="space-y-5">
         {/* Top Logo */}
@@ -248,7 +248,7 @@ export default function Navbar() {
     <>
       {/* Desktop Fixed Left Sidebar */}
       <aside className="hidden lg:block w-60 shrink-0 sticky top-0 h-screen z-30">
-        <SidebarContent />
+        {sidebarContent}
       </aside>
 
       {/* Mobile Top Bar */}
@@ -283,7 +283,7 @@ export default function Navbar() {
       {mobileOpen && (
         <div className="lg:hidden fixed inset-0 z-50 flex">
           <div className="w-64 max-w-[85vw] h-full shadow-xl">
-            <SidebarContent />
+            {sidebarContent}
           </div>
           <div className="flex-1 bg-black/25" onClick={() => setMobileOpen(false)} />
         </div>

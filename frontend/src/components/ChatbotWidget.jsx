@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
-import { Bot, MessageCircle, Send, Trash2, X } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { Bot, Send, Trash2, X } from 'lucide-react';
 import { chatbotAPI } from '../services/api';
 import { getSafeErrorMessage } from '../utils/messages';
 
@@ -17,8 +17,7 @@ const QUICK_PROMPTS = [
   'How do I arrange item recovery?',
 ];
 
-export default function ChatbotWidget() {
-  const [isOpen, setIsOpen] = useState(false);
+export default function ChatbotWidget({ isOpen, onClose }) {
   const [messages, setMessages] = useState([WELCOME_MESSAGE]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
@@ -27,10 +26,10 @@ export default function ChatbotWidget() {
   const inputRef = useRef(null);
 
   useEffect(() => {
-    if (isOpen) {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-      setTimeout(() => inputRef.current?.focus(), 120);
-    }
+    if (!isOpen) return undefined;
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const focusTimer = setTimeout(() => inputRef.current?.focus(), 120);
+    return () => clearTimeout(focusTimer);
   }, [isOpen, messages, loading]);
 
   const sendText = async (rawText) => {
@@ -90,20 +89,19 @@ export default function ChatbotWidget() {
     setError('');
   };
 
+  if (!isOpen) return null;
+
   return (
-    <div className="fixed bottom-5 right-5 z-50 flex flex-col items-end">
-      <AnimatePresence>
-        {isOpen && (
-          <motion.div
-            initial={{ opacity: 0, y: 16, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 12, scale: 0.96 }}
-            transition={{ duration: 0.18 }}
-            className="mb-3 w-[calc(100vw-2rem)] sm:w-96 bg-white border border-[#E5E7EB] rounded-2xl shadow-xl flex flex-col overflow-hidden"
-            style={{ height: 'min(520px, 76vh)' }}
-            role="dialog"
-            aria-label="Lost & Found Assistant Chat"
-          >
+    <motion.div
+      id="lost-found-assistant-panel"
+      initial={{ opacity: 0, y: 16, scale: 0.96 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={{ duration: 0.18 }}
+      className="mb-3 w-[calc(100vw-2rem)] sm:w-96 bg-white border border-[#E5E7EB] rounded-2xl shadow-xl flex flex-col overflow-hidden"
+      style={{ height: 'min(520px, 76vh)' }}
+      role="dialog"
+      aria-label="Lost & Found Assistant Chat"
+    >
             {/* Header */}
             <div className="px-4 py-3.5 bg-white border-b border-[#E5E7EB] flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -133,7 +131,7 @@ export default function ChatbotWidget() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setIsOpen(false)}
+                  onClick={onClose}
                   title="Close chat"
                   aria-label="Close chat"
                   className="p-1.5 rounded-lg text-[#64748B] hover:text-[#1F2937] hover:bg-gray-100 transition-colors cursor-pointer"
@@ -234,19 +232,6 @@ export default function ChatbotWidget() {
                 <Send className="w-4 h-4" />
               </button>
             </form>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Floating Toggle Button */}
-      <button
-        type="button"
-        onClick={() => setIsOpen((prev) => !prev)}
-        aria-label={isOpen ? 'Close Lost & Found Assistant' : 'Open Lost & Found Assistant'}
-        className="w-13 h-13 rounded-full bg-[#FF6500] hover:bg-[#EA580C] text-white shadow-lg flex items-center justify-center transition-transform hover:scale-105 active:scale-95 cursor-pointer"
-      >
-        {isOpen ? <X className="w-6 h-6" /> : <MessageCircle className="w-6 h-6" />}
-      </button>
-    </div>
+    </motion.div>
   );
 }

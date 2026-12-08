@@ -1,6 +1,5 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { AnimatePresence, motion } from 'framer-motion';
 import { BellRing, X } from 'lucide-react';
 import { useSocket } from '../context/SocketContext';
 
@@ -9,12 +8,10 @@ export default function ToastNotification() {
 
   return (
     <div className="fixed bottom-22 right-5 z-40 max-w-sm w-full pointer-events-none">
-      <AnimatePresence>
-        {liveToast && (
-          <motion.div
-            initial={{ opacity: 0, y: 18 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 12 }}
+      {liveToast && (
+          <div
+            role="status"
+            aria-live="polite"
             className="pointer-events-auto bg-white rounded-xl p-4 border border-[#E5E7EB] shadow-lg flex items-start gap-3"
           >
             <div className="p-2 rounded-lg bg-orange-50 text-[#FF6500] shrink-0">
@@ -40,9 +37,8 @@ export default function ToastNotification() {
             >
               <X className="w-4 h-4" />
             </button>
-          </motion.div>
-        )}
-      </AnimatePresence>
+          </div>
+      )}
     </div>
   );
 }
