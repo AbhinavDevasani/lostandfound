@@ -51,17 +51,7 @@ export function AuthProvider({ children }) {
 
   const register = async (name, email, password) => {
     const res = await authAPI.register({ name, email, password });
-    return res.data;
-  };
-
-  const verifyOtp = async (email, otp) => {
-    const res = await authAPI.verifyOtp({ email, otp });
     return saveSession(res.data.token, res.data.user);
-  };
-
-  const resendOtp = async (email) => {
-    const res = await authAPI.resendOtp({ email });
-    return res.data;
   };
 
   const logout = () => {
@@ -78,8 +68,6 @@ export function AuthProvider({ children }) {
         loading,
         login,
         register,
-        verifyOtp,
-        resendOtp,
         logout,
       }}
     >

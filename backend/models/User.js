@@ -28,23 +28,6 @@ const userSchema = new mongoose.Schema(
       enum: ['user', 'admin'],
       default: 'user',
     },
-    isVerified: {
-      type: Boolean,
-      default: false,
-    },
-    otpCodeHash: {
-      type: String,
-      select: false,
-    },
-    otpExpiresAt: {
-      type: Date,
-      select: false,
-    },
-    otpAttempts: {
-      type: Number,
-      default: 0,
-      select: false,
-    },
   },
   { timestamps: true }
 );

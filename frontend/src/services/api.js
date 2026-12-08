@@ -1,6 +1,8 @@
 import axios from 'axios';
 
-const API_BASE = import.meta.env.VITE_API_URL || '';
+export const API_BASE = (
+  import.meta.env.VITE_API_URL || 'https://lostandfound-bek2.onrender.com'
+).replace(/\/+$/, '');
 
 const api = axios.create({
   baseURL: `${API_BASE}/api`,
@@ -37,10 +39,7 @@ export const resolveImageUrl = (url) => {
 };
 
 export const authAPI = {
-  getConfig: () => api.get('/auth/config'),
   register: (data) => api.post('/auth/register', data),
-  verifyOtp: (data) => api.post('/auth/verify-otp', data),
-  resendOtp: (data) => api.post('/auth/resend-otp', data),
   login: (data) => api.post('/auth/login', data),
   me: () => api.get('/auth/me'),
 };
@@ -87,6 +86,10 @@ export const adminAPI = {
   getReports: (params) => api.get('/admin/reports', { params }),
   getAgentLogs: (params) => api.get('/admin/agent-logs', { params }),
   updateMatchStatus: (id, payload) => api.patch(`/admin/matches/${id}/status`, payload),
+};
+
+export const chatbotAPI = {
+  sendMessage: (message, history = []) => api.post('/chatbot/message', { message, history }),
 };
 
 export default api;

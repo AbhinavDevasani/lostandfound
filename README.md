@@ -113,12 +113,13 @@ npm run dev    # Starts Vite dev server on http://localhost:5173
 - `GET /api/verification/:matchId` — Retrieve verification questions & evaluation
 - `POST /api/verification/:matchId/submit` — Submit claimant verification answers
 
-### Notifications & Recovery
+### Notifications, Recovery & AI Assistant
 - `GET /api/notifications` — List user notifications & unread count
 - `PATCH /api/notifications/:id/read` — Mark notification as read
 - `PATCH /api/notifications/read-all` — Mark all notifications as read
 - `POST /api/recovery/:matchId/schedule` — Schedule handover location & time
 - `PATCH /api/recovery/:matchId/confirm` — Admin approve or confirm item handover/recovery
+- `POST /api/chatbot/message` — Send message & conversation history to Gemini-powered Lost & Found Assistant
 
 ### Admin
 - `GET /api/admin/dashboard` — KPI counts, category/status analytics, recent matches

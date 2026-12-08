@@ -126,21 +126,18 @@ export async function seedDatabase({ clearExisting = false } = {}) {
       email: 'alex@campus.edu',
       password: 'Password123!',
       role: 'user',
-      isVerified: true,
     }),
     User.create({
       name: 'Maya Lin',
       email: 'maya@campus.edu',
       password: 'Password123!',
       role: 'user',
-      isVerified: true,
     }),
     User.create({
       name: 'Campus Security Admin',
       email: 'admin@campus.edu',
       password: 'AdminPassword123!',
       role: 'admin',
-      isVerified: true,
     }),
   ]);
 

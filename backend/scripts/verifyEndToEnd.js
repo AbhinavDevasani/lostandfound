@@ -1,8 +1,6 @@
 import '../config/env.js';
 // Always run automated verification against an isolated in-memory database, never mutating external MONGO_URI
 process.env.MONGO_URI = '';
-process.env.SMTP_USER = '';
-process.env.SMTP_PASS = '';
 import assert from 'assert';
 import fs from 'fs';
 import path from 'path';
@@ -48,46 +46,45 @@ async function runVerification() {
     assert.strictEqual(health.data.status, 'ok');
     console.log('✓ Health endpoint passed');
 
-    // 2. Auth config, Register with OTP, Verify OTP & Login
-    const authCfg = await jsonReq('/auth/config');
-    assert.strictEqual(authCfg.status, 200);
-
+    // 2. Direct Register (no OTP) & Login
     const reg = await jsonReq('/auth/register', {
       method: 'POST',
       body: { name: 'Test User', email: 'testuser@campus.edu', password: 'Password123!' },
     });
     assert.strictEqual(reg.status, 201);
-    assert.strictEqual(reg.data.requiresOtp, true);
-    assert(reg.data.devOtp, 'Dev OTP should be generated when SMTP is unset in test mode');
+    assert(reg.data.token);
+    assert.strictEqual(reg.data.user.role, 'user');
+    assert(!reg.data.user.password);
+    const testUserToken = reg.data.token;
 
-    // Unverified user login should return 403 requiresOtp
-    const unverifiedLogin = await jsonReq('/auth/login', {
+    // Confirm removed OTP endpoints return 404
+    const otpRemoved = await jsonReq('/auth/verify-otp', {
       method: 'POST',
-      body: { email: 'testuser@campus.edu', password: 'Password123!' },
+      body: { email: 'testuser@campus.edu', otp: '123456' },
     });
-    assert.strictEqual(unverifiedLogin.status, 403);
-    assert.strictEqual(unverifiedLogin.data.requiresOtp, true);
+    assert.strictEqual(otpRemoved.status, 404);
+    console.log('✓ Direct registration passed & OTP endpoints removed');
 
-    // Resend OTP
-    const resend = await jsonReq('/auth/resend-otp', {
+    // Chatbot API validation + live Gemini response + conversation history
+    const chatEmpty = await jsonReq('/chatbot/message', {
       method: 'POST',
-      body: { email: 'testuser@campus.edu' },
+      body: { message: '   ' },
     });
-    assert.strictEqual(resend.status, 200);
-    assert(resend.data.devOtp);
+    assert.strictEqual(chatEmpty.status, 400);
 
-    // Verify OTP
-    const verOtp = await jsonReq('/auth/verify-otp', {
+    const chatRes = await jsonReq('/chatbot/message', {
       method: 'POST',
-      body: { email: 'testuser@campus.edu', otp: resend.data.devOtp },
+      body: {
+        message: 'How do I report a lost item and why is verification required?',
+        history: [
+          { role: 'user', content: 'Hi' },
+          { role: 'assistant', content: "Hi! I'm your Lost & Found Assistant. How can I help you today?" },
+        ],
+      },
     });
-    assert.strictEqual(verOtp.status, 200);
-    assert(verOtp.data.token);
-    assert.strictEqual(verOtp.data.user.isVerified, true);
-    assert.strictEqual(verOtp.data.user.role, 'user');
-    assert(!verOtp.data.user.password);
-    const testUserToken = verOtp.data.token;
-    console.log('✓ Registration + Email OTP verification passed (password excluded, role=user)');
+    assert.strictEqual(chatRes.status, 200);
+    assert(typeof chatRes.data.reply === 'string' && chatRes.data.reply.length > 20);
+    console.log('✓ Chatbot validation & live Gemini response passed');
 
     const loginAlex = await jsonReq('/auth/login', {
       method: 'POST',

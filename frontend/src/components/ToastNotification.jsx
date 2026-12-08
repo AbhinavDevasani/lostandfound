@@ -8,7 +8,7 @@ export default function ToastNotification() {
   const { liveToast, dismissToast } = useSocket();
 
   return (
-    <div className="fixed bottom-5 right-5 z-50 max-w-sm w-full pointer-events-none">
+    <div className="fixed bottom-22 right-5 z-40 max-w-sm w-full pointer-events-none">
       <AnimatePresence>
         {liveToast && (
           <motion.div

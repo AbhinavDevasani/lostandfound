@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { io } from 'socket.io-client';
 import { useAuth } from './AuthContext';
-import { notificationsAPI } from '../services/api';
+import { API_BASE, notificationsAPI } from '../services/api';
 
 const SocketContext = createContext(null);
 
@@ -41,8 +41,7 @@ export function SocketProvider({ children }) {
       return;
     }
 
-    const socketUrl = import.meta.env.VITE_API_URL || window.location.origin;
-    const s = io(socketUrl, {
+    const s = io(API_BASE, {
       auth: { token },
       transports: ['websocket', 'polling'],
     });
