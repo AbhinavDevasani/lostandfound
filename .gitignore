@@ -1,0 +1,49 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Environment variables & secrets (keep .env.example)
+.env
+.env.*
+!.env.example
+!backend/.env.example
+!frontend/.env.example
+
+# Production builds
+dist/
+dist-ssr/
+build/
+frontend/dist/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Runtime uploads & temporary files (preserve seeded demo SVGs)
+backend/uploads/*
+!backend/uploads/demo/
+*.tmp
+*.temp
+
+# MongoDB Memory Server cached binaries
+.mongodb-binaries/
+
+# Test & coverage outputs
+coverage/
+
+# IDE & OS files
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+.DS_Store
+Thumbs.db
+desktop.ini

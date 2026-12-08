@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="420" viewBox="0 0 600 420">
+      <defs><linearGradient id="bg2" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#172554"/><stop offset="100%" stop-color="#0f172a"/></linearGradient></defs>
+      <rect width="600" height="420" fill="url(#bg2)"/>
+      <rect x="145" y="110" width="310" height="195" rx="20" fill="#090d16" stroke="#3b82f6" stroke-width="3"/>
+      <rect x="163" y="128" width="274" height="159" rx="12" fill="none" stroke="#475569" stroke-dasharray="6 5" stroke-width="2"/>
+      <rect x="350" y="185" width="110" height="44" rx="8" fill="#1e293b" stroke="#cbd5e1" stroke-width="2"/>
+      <circle cx="378" cy="207" r="8" fill="#e2e8f0"/>
+      <text x="300" y="365" fill="#93c5fd" font-family="sans-serif" font-size="18" text-anchor="middle">Found Leather Wallet — Library Desk</text>
+    </svg>

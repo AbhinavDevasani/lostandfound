@@ -1,0 +1,167 @@
+import { z } from 'zod';
+import ItemReport, { ITEM_CATEGORIES } from '../models/ItemReport.js';
+import Match from '../models/Match.js';
+import { cleanupTempCloudinaryFiles, processUploadedFiles } from '../utils/imageStorage.js';
+import { AgentOrchestrator } from '../orchestrator/agentOrchestrator.js';
+
+const baseReportSchema = z.object({
+  itemName: z.string().trim().min(2, 'Item name is required').max(120),
+  category: z.enum(ITEM_CATEGORIES),
+  description: z.string().trim().min(5, 'Description must be at least 5 characters').max(2000),
+  colour: z.string().trim().min(2, 'Colour is required').max(60),
+  brand: z.string().trim().max(80).optional().default(''),
+  location: z.string().trim().min(2, 'Location is required').max(150),
+  timestamp: z.string().optional(),
+  additionalCharacteristics: z.string().trim().max(1000).optional().default(''),
+  privateIdentifyingDetails: z.string().trim().max(1500).optional().default(''),
+});
+
+async function createReport(req, res, next, reportType) {
+  try {
+    const parsed = baseReportSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ message: parsed.error.errors[0]?.message || 'Validation failed' });
+    }
+
+    const data = parsed.data;
+    if (reportType === 'found' && (!data.privateIdentifyingDetails || data.privateIdentifyingDetails.length < 5)) {
+      return res.status(400).json({
+        message: 'Found item reports require private identifying details (at least 5 characters) for ownership verification.',
+      });
+    }
+
+    const uploadedImages = await processUploadedFiles(req.files || []);
+    const parsedDate = data.timestamp ? new Date(data.timestamp) : new Date();
+    const safeTimestamp = Number.isNaN(parsedDate.getTime()) ? new Date() : parsedDate;
+
+    const item = await ItemReport.create({
+      userId: req.user._id,
+      reportType,
+      itemName: data.itemName,
+      category: data.category,
+      description: data.description,
+      colour: data.colour,
+      brand: data.brand,
+      location: data.location,
+      timestamp: safeTimestamp,
+      images: uploadedImages,
+      additionalCharacteristics: data.additionalCharacteristics,
+      privateIdentifyingDetails: reportType === 'found' ? data.privateIdentifyingDetails : '',
+      status: 'Reported',
+    });
+
+    // Run multi-agent orchestration so the response includes immediate AI analysis & matches
+    const orchestrationSummary = await AgentOrchestrator.processNewReport(item._id);
+    cleanupTempCloudinaryFiles(uploadedImages);
+    const updatedItem = await ItemReport.findById(item._id).populate('userId', 'name role');
+
+    const matches = await Match.find({
+      $or: [{ lostItemId: item._id }, { foundItemId: item._id }],
+    })
+      .populate('lostItemId', 'itemName category colour location images status timestamp')
+      .populate('foundItemId', 'itemName category colour location images status timestamp')
+      .sort({ overallScore: -1 });
+
+    res.status(201).json({
+      item: updatedItem,
+      orchestration: orchestrationSummary,
+      matches,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export const createLostReport = (req, res, next) => createReport(req, res, next, 'lost');
+export const createFoundReport = (req, res, next) => createReport(req, res, next, 'found');
+
+export const getItems = async (req, res, next) => {
+  try {
+    const { q, reportType, category, location, status, limit = 30 } = req.query;
+    const filter = {};
+
+    if (reportType && ['lost', 'found'].includes(reportType)) {
+      filter.reportType = reportType;
+    }
+    if (category && category !== 'all') {
+      filter.category = category;
+    }
+    if (status && status !== 'all') {
+      filter.status = status;
+    }
+    if (location && location.trim()) {
+      filter.location = { $regex: location.trim(), $options: 'i' };
+    }
+    if (q && q.trim()) {
+      const regex = new RegExp(q.trim(), 'i');
+      filter.$or = [
+        { itemName: regex },
+        { description: regex },
+        { colour: regex },
+        { brand: regex },
+        { location: regex },
+        { additionalCharacteristics: regex },
+      ];
+    }
+
+    const items = await ItemReport.find(filter)
+      .populate('userId', 'name')
+      .sort({ createdAt: -1 })
+      .limit(Math.min(Number(limit) || 30, 100));
+
+    res.json({ items });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getMyReports = async (req, res, next) => {
+  try {
+    const items = await ItemReport.find({ userId: req.user._id }).sort({ createdAt: -1 });
+    res.json({ items });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getItemById = async (req, res, next) => {
+  try {
+    const item = await ItemReport.findById(req.params.id).populate('userId', 'name role');
+    if (!item) {
+      return res.status(404).json({ message: 'Item report not found' });
+    }
+
+    // Fetch public-safe matches linked to this report
+    const matches = await Match.find({
+      $or: [{ lostItemId: item._id }, { foundItemId: item._id }],
+    })
+      .populate('lostItemId', 'itemName category colour location images status timestamp userId')
+      .populate('foundItemId', 'itemName category colour location images status timestamp userId')
+      .sort({ overallScore: -1 });
+
+    res.json({ item, matches });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getPublicStats = async (req, res, next) => {
+  try {
+    const [totalLost, totalFound, potentialMatches, recoveredCount] = await Promise.all([
+      ItemReport.countDocuments({ reportType: 'lost' }),
+      ItemReport.countDocuments({ reportType: 'found' }),
+      Match.countDocuments({}),
+      Match.countDocuments({ status: 'Recovered' }),
+    ]);
+
+    res.json({
+      totalLost,
+      totalFound,
+      potentialMatches,
+      recoveredCount,
+      activeAgents: 5,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
